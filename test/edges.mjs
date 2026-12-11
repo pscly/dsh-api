@@ -609,9 +609,24 @@ group("[28] 修复过的坑：新建令牌不会误采别人的令牌");
   ok("没有把别人的令牌当成自己的", (await rewriting.gateway.listKeys(rewriteLogin)).length === listed.length + 1);
   ok("用户自己的令牌还在", (await rewriting.gateway.listKeys(rewriteLogin)).some((entry) => entry.id === victimsToken.id));
 }
+// The adapter extends the host's `LlmAdapter`, so this group needs `scripts/link-host.mjs` to have
+// run. A fresh clone without it must not report a red suite for a missing peer dependency; CI sets
+// DSHAPI_REQUIRE_HOST so the same absence is a failure there.
+let adapterModule;
+try {
+  adapterModule = await import("../lib/adapter.js");
+} catch (error) {
+  if (process.env.DSHAPI_REQUIRE_HOST === "1") {
+    console.error(`适配器测试需要宿主包：${error instanceof Error ? error.message : error}`);
+    process.exit(1);
+  }
+  console.log("\n[29] 适配器的纯函数 —— 跳过（没有链宿主包：node scripts/link-host.mjs）");
+}
+
+if (adapterModule !== undefined) {
 group("[29] 适配器的纯函数");
 {
-  const { mergeSampling, selectedEffort, isRetryableFailure, describeStreamFailure, resolveCredentials } = await import("../lib/adapter.js");
+  const { mergeSampling, selectedEffort, isRetryableFailure, describeStreamFailure, resolveCredentials } = adapterModule;
 
   const merged = mergeSampling({ temperature: 0.2, topP: 0.9 }, { temperature: 0.7, stop: ["x"] }, { temperature: 0, maxTokens: 64 });
   equal("请求里的显式值覆盖默认", merged.temperature, 0);
@@ -650,6 +665,7 @@ group("[29] 适配器的纯函数");
     session: () => ({ apiKey: async () => "sk-from-session" }),
   });
   equal("回退到会话里的密钥", (await viaSession.resolve()).value, "sk-from-session");
+}
 }
 
 group("[30] 健康探测的失败识别与状态归一");
