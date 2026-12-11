@@ -29,8 +29,15 @@ This plugin turns those four chores into one sign-in:
 ## Install
 
 ```sh
-dsh plugin --profile <your-profile> add dsh-api
+# From GitHub (works today)
+dsh plugin --profile <your-profile> add github:pscly/dsh-api
+
+# Or clone and install the directory
+git clone https://github.com/pscly/dsh-api && dsh plugin --profile <your-profile> add ./dsh-api
 ```
+
+> The npm name `dsh-api` belongs to an unrelated placeholder package, so there is **no npm release**
+> yet; install from the repository as shown above.
 
 Then point it at your site in that profile's `cordis.patch.yml`:
 

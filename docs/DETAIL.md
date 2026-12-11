@@ -22,7 +22,7 @@
 1. 安装：
 
    ```sh
-   dsh plugin --profile <profile> add dsh-api
+   dsh plugin --profile <profile> add github:pscly/dsh-api
    ```
 
 2. 在 profile 的 `cordis.patch.yml` 里填站点地址：

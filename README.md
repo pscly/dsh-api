@@ -18,8 +18,11 @@
 ## 装
 
 ```sh
-dsh plugin --profile <你的 profile> add dsh-api
+dsh plugin --profile <你的 profile> add @pscly/dsh-newapi
 ```
+
+> npm 上的 `dsh-api` 已被别人占作占位包，所以发布名是 `@pscly/dsh-newapi`。插件在设置页里显示为
+> **New API 网关**，条目标签是 `dsh-api`，仓库名也还是 `dsh-api`。
 
 然后在同一个 profile 的 `cordis.patch.yml` 里填站点地址：
 
