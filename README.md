@@ -1,11 +1,14 @@
-# dsh-api · New API 网关
+# dsh-api · AI 网关
 
 [![ci](https://github.com/pscly/dsh-api/actions/workflows/ci.yml/badge.svg)](https://github.com/pscly/dsh-api/actions/workflows/ci.yml)
 [![license: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 [![node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 [![dsh](https://img.shields.io/badge/dsh-0.2.2--rc.1%20..%200.3-4d6bfe.svg)](package.json)
 
-把任意 **New API** 中转站接进 DeepSeek Harness。用站点自己的账号密码登录一次，插件就自动建令牌、同步模型和价格，之后额度、用量、充值、诊断都在同一个面板里。
+把任意 OpenAI 兼容中转站变成 **DeepSeek Harness 的原生模型入口**。
+
+用站点账号登录一次，插件就签发一个真实可用的令牌、把模型目录连同单价与上下文窗口拉进选择器，
+额度、用量、充值与链路诊断收在同一个控制台里——不用再开浏览器标签页对账。
 
 ![模型与价格](assets/screenshots/models.png)
 
@@ -30,7 +33,7 @@ dsh plugin --profile <你的 profile> add dsh-apis
 > `dsh-api` 已被第三方以 0.0.1 占位。市场搜索用的是包名/关键词，`dsh-apis` 以 `dsh-api` 为前缀，
 > 搜 `dsh-api` 能命中。
 
-想跟着 main 走：`add github:pscly/dsh-api`。插件在设置页里显示为 **New API 网关**，设置项标签是 `dsh-api`。
+想跟着 main 走：`add github:pscly/dsh-api`。插件在设置页里显示为 **AI 网关**，设置项标签是 `dsh-api`。
 
 然后在同一个 profile 的 `cordis.patch.yml` 里填站点地址：
 
@@ -48,7 +51,7 @@ dsh plugin --profile <你的 profile> add dsh-apis
 
 ## 用
 
-设置 → **New API 网关** → 用站点账号密码登录。之后：
+设置 → **AI 网关** → 用站点账号密码登录。之后：
 
 | 标签页 | 能做什么 |
 |---|---|

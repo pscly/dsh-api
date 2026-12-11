@@ -6,10 +6,13 @@
 ## 一分钟上手
 
 ```sh
-npm install --ignore-scripts --legacy-peer-deps
-node scripts/link-host.mjs        # 把宿主包链进来（peer 依赖，测试要用）
+npm install --ignore-scripts --legacy-peer-deps   # 必须是第一步
+node scripts/link-host.mjs        # 再链宿主包（peer 依赖，测试要用）
 npm test                          # 静态检查 + 三个测试文件，全部离线
 ```
+
+> 顺序不能反：`npm install` 会把 `node_modules` 里手工建的软链当垃圾清掉，先 link 后 install
+> 等于没 link。CI 也是这个顺序。
 
 > 面板测试需要 `react` / `react-dom`（devDependency）。`NODE_ENV=production` 的 shell 里 npm 会跳过
 > devDependencies，那个测试会打印「跳过」并退出 0；CI 用 `DSHAPI_REQUIRE_CLIENT=1` 把它变成硬失败。

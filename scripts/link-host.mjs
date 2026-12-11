@@ -91,8 +91,9 @@ for (const name of WANTED) {
   if (!existsSync(from)) continue;
   const to = join(target, name);
   // A host installed *into* this package is already in place; deleting it here would delete the
-  // very package we are about to link to.
-  if (realpathSync(from) === realpathSync(to) && !lstatSync(to).isSymbolicLink()) {
+  // very package we are about to link to. `to` may not exist yet (a fresh clone with a global DSH),
+  // and `realpathSync` throws ENOENT rather than returning undefined — hence the existence test.
+  if (existsSync(to) && realpathSync(from) === realpathSync(to) && !lstatSync(to).isSymbolicLink()) {
     linked += 1;
     continue;
   }
