@@ -1,0 +1,65 @@
+{
+  "name": "dsh-api",
+  "version": "0.1.0",
+  "description": "New API gateway for DeepSeek Harness (DSH): sign in with the site account, get an API token automatically, and keep models, quota and diagnostics in one panel. Built as a gateway-pluggable skeleton: swap lib/gateways/ to target another relay.",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "docs",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    },
+    "compatibility": {
+      "dsh": ">=0.2.2-rc.1 <0.3.0"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.1.0 <5.0.0",
+    "@deepseek-ai/dsh-credentials": ">=0.2.2-rc.1 <0.3.0",
+    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.1 <0.3.0",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.1 <0.3.0",
+    "@deepseek-ai/dsh-web": ">=0.2.2-rc.1 <0.3.0"
+  },
+  "dependencies": {
+    "@dsh-ai-providers/core": "0.7.0",
+    "@dsh-ai-providers/openai-compatible": "0.7.0"
+  },
+  "scripts": {
+    "test": "node test/all.mjs",
+    "link:host": "node scripts/link-host.mjs",
+    "check:unused": "node scripts/check-unused.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "newapi",
+    "new-api",
+    "llm",
+    "provider",
+    "relay"
+  ]
+}
