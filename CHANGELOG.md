@@ -2,6 +2,12 @@
 
 格式照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号照语义化版本。
 
+## 0.2.6
+
+- `engines.dsh` 与 `dsh.compatibility.dsh` 对齐声明。插件市场索引读的是前者，缺了它卡片上
+  「支持的 DSH 版本」就是空的（同生态的 dsh-sub2api 一直在写这个字段）。
+- 其余不变；纯安装元数据修正。
+
 ## 0.2.5
 
 文档收敛：去掉 README、DEVELOPMENT 与 CHANGELOG 里关于包名、发布渠道来源的说明段落，对外只讲
