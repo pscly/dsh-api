@@ -11,6 +11,9 @@ node scripts/link-host.mjs        # 把宿主包链进来（peer 依赖，测试
 npm test                          # 静态检查 + 三个测试文件，全部离线
 ```
 
+> 面板测试需要 `react` / `react-dom`（devDependency）。`NODE_ENV=production` 的 shell 里 npm 会跳过
+> devDependencies，那个测试会打印「跳过」并退出 0；CI 用 `DSHAPI_REQUIRE_CLIENT=1` 把它变成硬失败。
+
 装进本机某个 profile 里调试：
 
 ```sh

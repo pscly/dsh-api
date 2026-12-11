@@ -28,8 +28,15 @@ let renderToStaticMarkup;
 try {
   React = require("react");
   renderToStaticMarkup = require("react-dom/server").renderToStaticMarkup;
-} catch {
-  console.log("跳过：没有装 react / react-dom（npm i -D react react-dom 之后再跑）");
+} catch (error) {
+  // CI sets DSHAPI_REQUIRE_CLIENT so the panel is always rendered there; a silent skip would let a
+  // broken panel ship green. Locally the test skips, because react is a devDependency and a
+  // `NODE_ENV=production` shell legitimately does not install it.
+  if (process.env.DSHAPI_REQUIRE_CLIENT === "1") {
+    console.error(`面板测试需要 react / react-dom：${error instanceof Error ? error.message : error}`);
+    process.exit(1);
+  }
+  console.log("跳过：没有装 react / react-dom（npm i -D react react-dom，或取消 NODE_ENV=production 之后再跑）");
   process.exit(0);
 }
 

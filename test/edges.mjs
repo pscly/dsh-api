@@ -572,7 +572,9 @@ group("[26] 修复过的坑：密钥不落日志");
 
 group("[27] 修复过的坑：不同 profile 不共用凭据引用");
 {
-  const { apiKeyRefFor } = await import("../lib/index.js");
+  // Imported from `config.js`, not `index.js`: the entry pulls in the adapter, which needs the
+  // host's LLM package, and a fresh clone does not have it until `scripts/link-host.mjs` runs.
+  const { apiKeyRefFor } = await import("../lib/config.js");
   const refs = ["web", "alpha", "beta", "测试", "工作", "123"].map((profile) => apiKeyRefFor("DSHAPI_KEY", profile));
   equal("六个 profile 六个引用", new Set(refs).size, 6);
   equal("非 ASCII 不会撞在一起", refs[3] !== refs[4], true);

@@ -36,8 +36,10 @@ jobs:
           node scripts/check-dead-exports.mjs
           node scripts/check-links.mjs
 
-      - name: 离线测试
-        run: node test/all.mjs
+      - name: 离线测试（面板渲染必须真的跑）
+        env:
+          DSHAPI_REQUIRE_CLIENT: "1"
+        run: npm install --no-save --ignore-scripts react@18 react-dom@18 && node test/all.mjs
 
       - name: 打包清单
         run: node scripts/check-pack.mjs
