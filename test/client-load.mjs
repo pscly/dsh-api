@@ -183,7 +183,7 @@ group("[7] 注册的槽位");
     ok(`注入 ${slot}`, registered.includes(slot), registered.join(","));
   }
   ok("注册了设置分区", registered.includes("settings.section#newapi"));
-  ok("注册了侧栏徽章", registered.includes("sidebar.footer.action#dshapi-quota"));
+  ok("注册了侧栏徽章（默认开启）", registered.includes("sidebar.footer.action#dshapi-quota"));
 }
 
 group("[8] 没有槽位的主机也能活着");
