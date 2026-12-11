@@ -1,6 +1,6 @@
 {
   "name": "dsh-apis",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "dsh-api: the New API gateway for DeepSeek Harness (DSH). Sign in with the relay site account, get a working token automatically, and keep models, prices, quota, usage and diagnostics in one panel.",
   "type": "module",
   "license": "GPL-3.0-only",
