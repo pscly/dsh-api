@@ -2,28 +2,23 @@
 
 格式照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号照语义化版本。
 
+## 0.2.5
+
+文档收敛：去掉 README、DEVELOPMENT 与 CHANGELOG 里关于包名、发布渠道来源的说明段落，对外只讲
+插件本身做什么、怎么装、怎么用。
+
 ## 0.2.4
 
-三条发布线（dsh-apis / a-apis / cn-api）版本对齐到 0.2.4，并沉淀 npm 命名规则的实测结论。
-
-- `cn-api` 能发出来（归一化后 `cnapi` 不存在），而 `cnapi` 撞短名 `cn`/`hapi`/`chai` 被拒
-- `a-api` 发不出来：归一化后等于已存在的 `aapi`（2021 年、247 字节、2022 年后未更新）
-- `dsh-api` 同理（被 0.0.1 占位包占用）
+对外文案统一到 **AI 网关**：设置页、市场卡片、README 与插件详情不再自称「New API 网关」，改按它
+实际扮演的角色描述——把任意 OpenAI 兼容中转站变成 DSH 的原生模型入口。
 
 ## 0.2.3
 
-对外文案统一到 **AI 网关**：插件在设置页、市场卡片、README 与插件详情里不再自称「New API 网关」，
-而是按它实际扮演的角色描述——把任意 OpenAI 兼容中转站变成 DSH 的原生模型入口。
+- 模型多时先显示 12 个并给出「显示全部」，换搜索词或筛选时自动收回
+- 批量操作补上「只留第一个」，与「全选」配成一对
+- 修输入框额度药丸在 composer 槽位崩溃（`slot entry crashed`）
 
-- `locale/zh.json` / `locale/en.json`：标题改为「AI 网关 · dsh-api」/「AI Gateway · dsh-api」，
-  描述重写为「一次登录换来可用令牌 + 带单价与上下文窗口的模型目录 + 额度/用量/充值/诊断同屏」
-- `package.json` 的 description 同步（npm 与市场索引都读这个字段）
-- 设置卡片描述、system prompt 里对模型来源的说明一并改为「AI 网关」
-- README / README.en / docs/DETAIL.md 的标题与开篇重写
-
-技术文档（docs/endpoints.md、docs/security.md）保留对上游服务端 "New API v1.0.0" 的精确表述：
-那是事实，不是产品名。
-
+## 0.2.2
 ## 0.2.2
 
 包名定为 `dsh-apis` 后的第一个完整版本。0.2.0 同样已发布在 npm 上（`latest` 曾指向它），这一版
