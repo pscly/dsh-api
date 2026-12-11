@@ -226,7 +226,26 @@ group("[9] 计费读不到时不吓人");
   ok("不把 null 直接印出来", !result.html.includes(">null<"));
 }
 
-group("[10] 记住的标签页");
+group("[10] 会话内的三块挂件都能渲染");
+{
+  // These live in slots the settings page never mounts, which is exactly how a reference to a
+  // missing hook (`useCallback`) survived review: the panel worked and the composer pill crashed
+  // with "slot entry crashed in 'conversation.input.right'". Render each one on its own.
+  for (const name of ["BalanceBadgeInner", "LoginNudgeInner", "SidebarCardInner", "HeroSummary"]) {
+    const { exported } = loadClient();
+    exported.statusStore.state = STATUS;
+    const component = exported[name];
+    if (typeof component !== "function") { ok(`${name} 有导出`, false); continue; }
+    const result = render(React.createElement(component, {
+      // A directory prop makes the badge take the "inside a session" path.
+      directory: { getSnapshot: () => ({ current: { provider: "newapi", model: "claude-sonnet-5" } }), subscribe: () => () => {} },
+      model: "claude-sonnet-5",
+    }));
+    ok(`${name} 渲染成功`, result.ok, result.error);
+  }
+}
+
+group("[11] 记住的标签页");
 {
   const storage = new Map([["dsh-api:tab", "recharge"]]);
   const { exported } = loadClient({ storage });
