@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "New API gateway",
+    "description": "Connect any New API relay: sign in with the site account to get a working token, models and prices, with quota, usage, recharge and diagnostics in one panel.",
+    "detail": "docs/DETAIL.md"
+  }
+}

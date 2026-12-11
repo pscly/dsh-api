@@ -1,30 +1,24 @@
-# dsh-api
+# dsh-api · New API 网关
 
-把 **New API** 网关接进 DeepSeek Harness（DSH）：用站点账号密码登录，插件自动建令牌、同步模型，
-额度和自检放在同一个面板。
+把任意 **New API** 中转站接进 DeepSeek Harness。用站点自己的账号密码登录一次，插件就自动建令牌、同步模型和价格，之后额度、用量、充值、诊断都在同一个面板里。
 
-**这个仓库同时是一个骨架**：网关那一层是可替换的。想接别家中转站（one-api、LiteLLM、自建网关），
-只需要新写一个 `lib/gateways/<name>/`，上层的会话、目录、路由、适配器都不用动。
+![模型与价格](assets/screenshots/models.png)
 
----
+## 它解决什么问题
 
-## 为什么分成两层
+接一个中转站本来要做四件事：登录、造一个能用的令牌、把模型抄进选择器、记住还剩多少钱。手抄的模型列表会过期，令牌会带星号，额度要去网页上看——而中转站的模型价格和上下文窗口每次开通新渠道都会变。
 
-```
-host services ──► lib/index.js ──► routes / adapter / catalog / session
-                                        │
-                                        └── gateways/newapi/   ← 换掉这一层就是另一个插件
-```
+这个插件把这四件事变成一次登录：
 
-在 `gateways/` 之上，没有任何代码知道「New API」是什么，只知道它返回的对象长什么样。
-接口定义在 [`lib/gateways/interface.md`](lib/gateways/interface.md)。
-
----
+- **令牌自己建，而且验证过能用**。New API v1.0.0 起，`/api/token/` 列出的是**掩码**（`7XlB**********kg8B`），明文只能从 `POST /api/token/:id/key` 取。直接把列表里的 `key` 存下来是这类插件最常见的错：面板显示"已连接"，每条消息都 401。
+- **模型的价格与上下文来自站点自己**。`/v1/models` 只给 id；上下文窗口、识图/思考能力、每 1M token 的价格都从 `/api/pricing` 的 `model_ratio`、`completion_ratio`、`tags` 推出来（`tags` 里带 `1M`/`500K`、`识图`、`思考`）。
+- **额度按站点自己的货币显示**。`/api/status` 的 `quota_display_type`、`usd_exchange_rate`、`quota_per_unit` 决定 `¥16.84` 还是 `$2.31` 还是 `8420000 额度`，和站点控制台一致。
+- **登录不会十五分钟后失效**。控制面用的是 15 分钟 JWT + 30 天刷新 cookie，插件在到期前 2 分钟静默续期，401 时只重试一次。
 
 ## 装
 
 ```sh
-dsh plugin --profile <name> add dsh-api
+dsh plugin --profile <你的 profile> add dsh-api
 ```
 
 然后在同一个 profile 的 `cordis.patch.yml` 里填站点地址：
@@ -32,86 +26,95 @@ dsh plugin --profile <name> add dsh-api
 ```yaml
 - id: llm-dshapi
   config:
-    apiBase: "https://your-newapi.example.com"
+    apiBase: "https://relay.example.com"
 ```
+
+> `id` 是包内条目 id（`llm-dshapi`），不是包名，也不是 provider 名。写错**不会报错**，补丁被静默忽略。改完验一下：
+>
+> ```sh
+> curl -s -b cookies.txt http://127.0.0.1:PORT/api/dshapi/status | jq .data.apiBase
+> ```
 
 ## 用
 
-设置 → **New API** → 用站点账号密码登录。之后：
+设置 → **New API 网关** → 用站点账号密码登录。之后：
 
-- 令牌自动创建（名字默认 `dsh`），已存在就复用
-- 模型目录自动同步，选择器里立刻可选
-- 「诊断」页有登录、令牌、额度、目录四项检查
-
----
-
-## 网关层要实现的接口
-
-| 方法 | 作用 |
+| 标签页 | 能做什么 |
 |---|---|
-| `login(username, password)` | 登录，返回会话（令牌/cookie 由网关自己决定） |
-| `profile(session)` | 账号信息，至少要能读出额度 |
-| `listKeys(session)` | 已有的令牌，用于复用 |
-| `createKey(session, {name, groupId})` | 新建令牌，返回明文 |
-| `deleteKey(session, id)` | 删除令牌（可选） |
-| `gatewayModels(apiKey)` | 这个令牌能用的模型 |
+| 模型 | 搜索/筛选、逐个开关是否出现在选择器里、置顶常用的、手动修正某个模型的上下文窗口 |
+| 账号 | 看登录态与凭据有效期、显示/复制/重建令牌、删掉插件建的那个、退出 |
+| 用量 | 近 14 天消耗柱状图、最近 30 次请求的模型/token/费用/结果 |
+| 充值 | 跳站点收银台、兑换码、邀请码 |
+| 诊断 | 登录、访问令牌、密钥、额度、目录、价格、推理端点七项自检；一批模型的真实连通性探测；最近的流式请求结局 |
+| 反馈 | 一键复制环境信息、写邮件 |
 
-约定三条，都在 `interface.md` 里写清了：
+另外：侧栏有一个可选的余额徽章，输入框右侧有一个额度药丸，余额为 0 时首屏会提示去充值。
 
-1. 只抛 `Sub2ApiError`，`code` 决定面板显示哪句话
-2. 不要在网关层做重试，上层已经统一处理
-3. 密码只在 `login` 出现一次，不落盘
+## 兼容范围
 
-### New API 的特别注意
+| 项目 | 要求 |
+|---|---|
+| New API 服务端 | **v1.0.0 及以上**（控制面用 Bearer JWT + 刷新 cookie）。更早的 cookie + `New-Api-User` 版本不支持 |
+| DSH | `>=0.2.2-rc.1 <0.3.0` |
+| Node | `>=22` |
 
-它有两套凭据，**不能混用**：
-
-| 用途 | 凭据 | 方式 |
-|---|---|---|
-| 控制面（`/api/*`） | 登录会话 | `Cookie: session=…` + `New-Api-User: <id>` |
-| 推理面（`/v1/*`） | API Key(`sk-…`) | `Authorization: Bearer …` |
-
-用 Bearer 调 `/api/user/self` 会 401，用 cookie 调 `/v1/models` 也会 401。这份实现里两条路
-是分开的，别顺手「统一」掉。
-
----
+同样形状的网关（one-api 的新版本、自建 fork）只要控制面是这一套就能用；差得远的话，换掉 `lib/gateways/` 这一层即可，上层不用动。
 
 ## 安全
 
-- **密码不落盘**：只在登录那一次请求里使用
-- **密码不走明文**：非本机的 `http://` 地址直接拒绝（`insecure_transport`）
-- **令牌存在 DSH 凭据库**（`$DSH_HOME/.credentials.yaml`，`0600`），按 profile 隔离
-- 展示一律掩码；面板文件里没有密钥
+- **密码只出现一次**：只用于登录那一个请求，不落盘、不进日志、不出现在错误信息里。站点不是 HTTPS 时拒绝发送（本机地址除外）。
+- **令牌存在 DSH 凭据库**（`$DSH_HOME/.credentials.yaml`，`0600`），按 profile 隔离，不同 profile 用不同的凭据引用。
+- **面板接口只接受同源或本机请求**：带 `Origin`/`Referer` 的请求必须是本站源；`Content-Type` 必须真是 `application/json`（不是包含这几个字），跨站表单带不了它。
+- **错误信息先脱敏**：`sk-…`、`Bearer …`、`new_api_refresh=…`、JWT、URL 里的密码在进入日志或面板之前就被替换掉。
 
----
+细节见 [docs/security.md](docs/security.md)。
 
 ## 开发
 
 ```sh
 npm install --ignore-scripts --legacy-peer-deps
-node scripts/link-host.mjs     # 把宿主包链进来
-npm test                        # 离线测试：假网关、假宿主，不联网
+node scripts/link-host.mjs      # 把宿主包链进来，测试要用
+npm test                        # 离线测试：假站点 + 假宿主，不联网
 ```
 
-测试覆盖的是**框架本身**：网关层可替换、旧令牌经确认后采用而不覆盖、容量不虚报、路由拒绝跨站写入。
+测试覆盖的是**行为**而不是行数：掩码令牌不会被保存、过期令牌会续期且只重试一次、`200 {success:false}` 不会被当成功、跨站 POST 会被拒、面板在数据只到一半时不炸。
+
+`npm run check:all` 额外查未使用的导入、没人用的导出、文档里的死链、以及 `npm pack` 会不会漏文件。
+
+参考截图由 `scripts/screenshots/` 生成，不是手拍的：
+
+```sh
+npm run shots:render                    # 渲染成 HTML（合成数据）
+python3 -m http.server 8099 --directory /tmp/dshapi-shot &
+npm run shots:capture -- --base http://127.0.0.1:8099
+```
+
+更多见 [DEVELOPMENT.md](DEVELOPMENT.md)。
 
 ## 目录
 
 ```
 lib/
-  index.js        插件入口，接线
-  routes.js       面板 HTTP 接口（含方法/同源/错误处理）
-  adapter.js      LLM 适配器
-  catalog.js      模型目录与容量解析
-  session.js      会话与 API Key 存储
-  panel-store.js  面板状态（白名单、容量覆盖）
-  config.js       配置读取（每次访问都重读）
-  schema.js       设置页字段
+  index.js            插件入口：把宿主服务接到各层
+  routes.js           面板 HTTP 接口（守卫、并发、错误翻译都在这里）
+  adapter.js          LLM 适配器（协议交给 openai-compatible 传输层）
+  catalog.js          模型目录、上下文窗口解析、可见性
+  pricing.js          价格与能力：从站点 /api/pricing 推出来
+  session.js          会话与令牌：15 分钟令牌的续期与串行化
+  panel-store.js      面板状态（可见性、置顶、窗口覆盖）
+  health.js           真实连通性探测
+  config.js           配置读取（每次访问都重读）
+  schema.js           设置页字段
+  client.js           浏览器面板
   gateways/
-    interface.md  网关接口约定
-    newapi/       New API 实现
+    interface.md      网关接口约定
+    newapi/           New API 实现
 ```
 
 ## 许可
 
 GPL-3.0-only。
+
+---
+
+English: [README.en.md](README.en.md)

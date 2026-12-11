@@ -1,22 +1,29 @@
 {
   "name": "dsh-api",
-  "version": "0.1.0",
-  "description": "New API gateway for DeepSeek Harness (DSH): sign in with the site account, get an API token automatically, and keep models, quota and diagnostics in one panel. Built as a gateway-pluggable skeleton: swap lib/gateways/ to target another relay.",
+  "version": "0.2.0",
+  "description": "New API gateway for DeepSeek Harness (DSH): sign in with the site account, get a working token automatically, and keep models, prices, quota, usage and diagnostics in one panel.",
   "type": "module",
   "license": "GPL-3.0-only",
-  "main": "lib/index.js",
+  "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./icon": "./assets/icon.svg",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "lib",
+    "assets/icon.svg",
     "cordis.patch.yml",
-    "README.md",
-    "CHANGELOG.md",
     "docs",
-    "LICENSE"
+    "locale",
+    "CHANGELOG.md",
+    "DEVELOPMENT.md",
+    "LICENSE",
+    "README.en.md",
+    "README.md",
+    "screenshots.json"
   ],
   "engines": {
     "node": ">=22"
@@ -43,14 +50,35 @@
     "@deepseek-ai/dsh-tools": ">=0.2.2-rc.1 <0.3.0",
     "@deepseek-ai/dsh-web": ">=0.2.2-rc.1 <0.3.0"
   },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-web": {
+      "optional": true
+    }
+  },
   "dependencies": {
     "@dsh-ai-providers/core": "0.7.0",
     "@dsh-ai-providers/openai-compatible": "0.7.0"
   },
+  "devDependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
   "scripts": {
-    "test": "node test/all.mjs",
+    "test": "node scripts/check-unused.mjs && node test/all.mjs",
+    "test:smoke": "node test/smoke.mjs",
+    "test:edges": "node test/edges.mjs",
+    "test:client": "node test/client-load.mjs",
     "link:host": "node scripts/link-host.mjs",
-    "check:unused": "node scripts/check-unused.mjs"
+    "check:unused": "node scripts/check-unused.mjs",
+    "check:dead-exports": "node scripts/check-dead-exports.mjs",
+    "check:links": "node scripts/check-links.mjs",
+    "check:pack": "node scripts/check-pack.mjs",
+    "check:all": "node scripts/check-unused.mjs && node scripts/check-dead-exports.mjs && node scripts/check-links.mjs && node scripts/check-pack.mjs",
+    "shots:render": "node scripts/screenshots/render.mjs",
+    "shots:capture": "node scripts/screenshots/capture.mjs"
   },
   "keywords": [
     "dsh",
@@ -58,8 +86,29 @@
     "deepseek-harness",
     "newapi",
     "new-api",
+    "one-api",
+    "relay",
+    "gateway",
     "llm",
     "provider",
-    "relay"
-  ]
+    "openai-compatible",
+    "model-router",
+    "balance",
+    "recharge"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pscly/dsh-api.git"
+  },
+  "homepage": "https://github.com/pscly/dsh-api#readme",
+  "bugs": {
+    "url": "https://github.com/pscly/dsh-api/issues"
+  },
+  "author": {
+    "name": "pscly",
+    "url": "https://github.com/pscly"
+  }
 }
