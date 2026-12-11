@@ -30,7 +30,7 @@ dsh plugin --profile <name> add dsh-api
 然后在同一个 profile 的 `cordis.patch.yml` 里填站点地址：
 
 ```yaml
-- id: llm-newapi
+- id: llm-dshapi
   config:
     apiBase: "https://your-newapi.example.com"
 ```
