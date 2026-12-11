@@ -2,6 +2,14 @@
 
 格式照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号照语义化版本。
 
+## 0.2.4
+
+三条发布线（dsh-apis / a-apis / cn-api）版本对齐到 0.2.4，并沉淀 npm 命名规则的实测结论。
+
+- `cn-api` 能发出来（归一化后 `cnapi` 不存在），而 `cnapi` 撞短名 `cn`/`hapi`/`chai` 被拒
+- `a-api` 发不出来：归一化后等于已存在的 `aapi`（2021 年、247 字节、2022 年后未更新）
+- `dsh-api` 同理（被 0.0.1 占位包占用）
+
 ## 0.2.3
 
 对外文案统一到 **AI 网关**：插件在设置页、市场卡片、README 与插件详情里不再自称「New API 网关」，
