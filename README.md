@@ -1,5 +1,10 @@
 # dsh-api · New API 网关
 
+[![ci](https://github.com/pscly/dsh-api/actions/workflows/ci.yml/badge.svg)](https://github.com/pscly/dsh-api/actions/workflows/ci.yml)
+[![license: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+[![node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
+[![dsh](https://img.shields.io/badge/dsh-0.2.2--rc.1%20..%200.3-4d6bfe.svg)](package.json)
+
 把任意 **New API** 中转站接进 DeepSeek Harness。用站点自己的账号密码登录一次，插件就自动建令牌、同步模型和价格，之后额度、用量、充值、诊断都在同一个面板里。
 
 ![模型与价格](assets/screenshots/models.png)
@@ -51,7 +56,14 @@ dsh plugin --profile <你的 profile> add @pscly/dsh-newapi
 | 诊断 | 登录、访问令牌、密钥、额度、目录、价格、推理端点七项自检；一批模型的真实连通性探测；最近的流式请求结局 |
 | 反馈 | 一键复制环境信息、写邮件 |
 
+![账号与令牌](assets/screenshots/account.png)
+
 另外：侧栏有一个可选的余额徽章，输入框右侧有一个额度药丸，余额为 0 时首屏会提示去充值。
+
+诊断页把"为什么用不了"拆成七项能各自验证的检查，另有一次真实连通性探测（每个模型发一个
+`max_tokens=1` 的请求）和最近几次流式请求的结局：
+
+![诊断](assets/screenshots/diagnose.png)
 
 ## 兼容范围
 

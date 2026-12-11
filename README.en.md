@@ -1,5 +1,9 @@
 # dsh-api · New API gateway
 
+[![ci](https://github.com/pscly/dsh-api/actions/workflows/ci.yml/badge.svg)](https://github.com/pscly/dsh-api/actions/workflows/ci.yml)
+[![license: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+[![node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
+
 Connect any **New API** relay to DeepSeek Harness. Sign in once with the site's own account, and the
 plugin creates a working token, imports the model list with prices, and keeps quota, usage, recharge
 and diagnostics in one panel.
@@ -67,8 +71,15 @@ Settings → **New API gateway** → sign in with the site account.
 | Diagnostics | seven checks (login, access token, key, quota, catalogue, price table, inference endpoint), a real connectivity sweep, and the outcome of recent streams |
 | Feedback | copy the environment summary, compose a mail |
 
+![Account and token](assets/screenshots/account.png)
+
 There is also an optional sidebar balance badge, a quota pill in the composer, and a first-run nudge
 when the balance is zero.
+
+The diagnostics tab splits "why is it broken" into seven checks that each verify something, plus a
+real connectivity sweep (one `max_tokens=1` request per model) and the outcome of recent streams:
+
+![Diagnostics](assets/screenshots/diagnose.png)
 
 ## Compatibility
 
