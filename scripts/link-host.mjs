@@ -48,23 +48,23 @@ function candidates() {
   return out;
 }
 
-/** The directory this script writes into; a candidate that is or resolves to it is skipped. */
-const targetDir = join(process.cwd(), "node_modules", "@deepseek-ai");
-
 /**
  * Whether a candidate really holds the host packages.
  *
- * Two things are rejected: the target directory itself (linking it to itself replaced every working
- * symlink with a self-referential one, which broke `require.resolve` for all six packages), and a
- * `dsh-llm` that is itself a symlink (that is the broken state this script creates, not a host).
+ * A `dsh-llm` that is **itself a symlink** is not a host: that is the broken state this script
+ * creates when it mistakes its own output for a source, and treating it as one replaced every
+ * working link with a self-referential link (`require.resolve` then fails for all six packages).
+ *
+ * A candidate that *is* this package's `node_modules/@deepseek-ai` is legitimate — that is exactly
+ * where `npm install --no-save @deepseek-ai/dsh` puts the host in CI — as long as the entries are
+ * real directories.
  * @param {string} dir
  */
 function usable(dir) {
   try {
     if (!existsSync(dir) || !readdirSync(dir).includes("dsh-llm")) return false;
     const entry = lstatSync(join(dir, "dsh-llm"));
-    if (entry.isSymbolicLink()) return false;
-    return realpathSync(dir) !== realpathSync(targetDir);
+    return entry.isDirectory() && !entry.isSymbolicLink();
   } catch {
     return false;
   }
@@ -90,6 +90,12 @@ for (const name of WANTED) {
   const from = join(source, name);
   if (!existsSync(from)) continue;
   const to = join(target, name);
+  // A host installed *into* this package is already in place; deleting it here would delete the
+  // very package we are about to link to.
+  if (realpathSync(from) === realpathSync(to) && !lstatSync(to).isSymbolicLink()) {
+    linked += 1;
+    continue;
+  }
   rmSync(to, { force: true, recursive: true });
   symlinkSync(from, to, "dir");
   linked += 1;
