@@ -23,11 +23,14 @@
 ## 装
 
 ```sh
-dsh plugin --profile <你的 profile> add @pscly/dsh-newapi
+dsh plugin --profile <你的 profile> add dsh-apis
 ```
 
-> npm 上的 `dsh-api` 已被别人占作占位包，所以发布名是 `@pscly/dsh-newapi`。插件在设置页里显示为
-> **New API 网关**，条目标签是 `dsh-api`，仓库名也还是 `dsh-api`。
+> **名字这件事**：产品、仓库、设置项都叫 `dsh-api`；npm 包名是 `dsh-apis`，因为 npm 上的
+> `dsh-api` 已被第三方以 0.0.1 占位。市场搜索用的是包名/关键词，`dsh-apis` 以 `dsh-api` 为前缀，
+> 搜 `dsh-api` 能命中。
+
+想跟着 main 走：`add github:pscly/dsh-api`。插件在设置页里显示为 **New API 网关**，设置项标签是 `dsh-api`。
 
 然后在同一个 profile 的 `cordis.patch.yml` 里填站点地址：
 

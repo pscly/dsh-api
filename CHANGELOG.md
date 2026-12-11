@@ -2,6 +2,15 @@
 
 格式照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号照语义化版本。
 
+## 0.2.1
+
+首个真正发布到 npm 的版本（包名 `dsh-apis`）。0.2.0 因为 npm 对新包首版要求 staged publish +
+2FA 批准，从未在 registry 上落地，只在 npm 上留下一个 `0.0.0-stage` 占位。
+
+- 包名 `dsh-apis`：npm 上的 `dsh-api` 被第三方以 0.0.1 占位；`s-api` 撞已存在的 `sapi` 被相似名规则拒绝。
+- 关键词里写入 `dsh-api` / `dshapi` / `new-api` 等，配合市场的前缀匹配，搜 `dsh-api` 可命中本包。
+- 产品名、GitHub 仓库、设置页标签仍是 `dsh-api`。
+
 ## 0.2.0
 
 这一版是对 0.1.0 骨架的重写：控制面从「cookie + New-Api-User」换到 v1.0.0 的「Bearer + 刷新

@@ -1,7 +1,7 @@
 {
-  "name": "dsh-api",
-  "version": "0.2.0",
-  "description": "New API gateway for DeepSeek Harness (DSH): sign in with the site account, get a working token automatically, and keep models, prices, quota, usage and diagnostics in one panel.",
+  "name": "dsh-apis",
+  "version": "0.2.1",
+  "description": "dsh-api: the New API gateway for DeepSeek Harness (DSH). Sign in with the relay site account, get a working token automatically, and keep models, prices, quota, usage and diagnostics in one panel.",
   "type": "module",
   "license": "GPL-3.0-only",
   "main": "./lib/index.js",
@@ -81,6 +81,9 @@
     "shots:capture": "node scripts/screenshots/capture.mjs"
   },
   "keywords": [
+    "dsh-api",
+    "dsh-apis",
+    "dshapi",
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
@@ -94,10 +97,12 @@
     "openai-compatible",
     "model-router",
     "balance",
-    "recharge"
+    "recharge",
+    "quota"
   ],
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": false
   },
   "repository": {
     "type": "git",
