@@ -17,7 +17,7 @@
  *   5. `$DSH_HOME/node_modules/@deepseek-ai`
  */
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 
@@ -48,13 +48,29 @@ function candidates() {
   return out;
 }
 
-const source = candidates().find((dir) => {
+/** The directory this script writes into; a candidate that is or resolves to it is skipped. */
+const targetDir = join(process.cwd(), "node_modules", "@deepseek-ai");
+
+/**
+ * Whether a candidate really holds the host packages.
+ *
+ * Two things are rejected: the target directory itself (linking it to itself replaced every working
+ * symlink with a self-referential one, which broke `require.resolve` for all six packages), and a
+ * `dsh-llm` that is itself a symlink (that is the broken state this script creates, not a host).
+ * @param {string} dir
+ */
+function usable(dir) {
   try {
-    return existsSync(dir) && readdirSync(dir).includes("dsh-llm");
+    if (!existsSync(dir) || !readdirSync(dir).includes("dsh-llm")) return false;
+    const entry = lstatSync(join(dir, "dsh-llm"));
+    if (entry.isSymbolicLink()) return false;
+    return realpathSync(dir) !== realpathSync(targetDir);
   } catch {
     return false;
   }
-});
+}
+
+const source = candidates().find(usable);
 
 if (!source) {
   console.error(
