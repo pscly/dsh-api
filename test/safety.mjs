@@ -785,3 +785,35 @@ test("a late 401 cannot retry a refresh already known to be invalid", async () =
   assert.equal((await store.read()).accessToken, "");
   assert.equal(count, 1);
 });
+
+test("sidebar waits for initial DSH sessions even when the public snapshot has no state field", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const client = await readFile(new URL("../lib/client.js", import.meta.url), "utf8");
+  for (const [snapshot, disabled] of [
+    [{ phase: "pending" }, true], // DSH 0.3 exposes phase but not the private manager's state.
+    [{ phase: "pending", state: "loading" }, true],
+    [{ phase: "ready" }, false],
+    [{ phase: "pending", state: "error" }, false],
+    [{}, false],
+    [null, false],
+  ]) {
+    let definition;
+    const react = {
+      Component: class {},
+      createElement: (type, props, ...children) => ({ type, props, children }),
+      useState: init => [typeof init === "function" ? init() : init, () => {}],
+      useEffect() {},
+    };
+    const window = { __ModuleLoader__: { load: module => { definition = module; } } };
+    runInNewContext(client, { window, console, URL, AbortController });
+    const ui = definition.factory(() => react);
+    const list = { getSnapshot: () => snapshot, subscribe: () => () => {} };
+    ui.apply({ get: name => name === "sessions" ? { list } : null, slots: { inject() {}, register() {} }, effect() {} });
+    ui.statusStore.state = { loggedIn: false, showSidebarQuota: true };
+    const button = ui.SidebarCardInner();
+    assert.equal(button.type, "button");
+    assert.equal(!!button.props.disabled, disabled, JSON.stringify(snapshot));
+    if (disabled) assert.equal(button.props["aria-busy"], "true");
+    else assert.equal(typeof button.props.onClick, "function");
+  }
+});
