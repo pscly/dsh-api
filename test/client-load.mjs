@@ -108,6 +108,28 @@ group("[2] 每个标签页都能渲染");
   }
 }
 
+group("[2b] 报价失败不能把上次读到的价格当作最新结果");
+{
+  const { exported } = loadClient({ storage: new Map([["dsh-api:tab", "models"]]) });
+  const failed = (pricingFetchedAt, pricingPending = false) => {
+    exported.statusStore.state = {
+      ...STATUS, models: {
+        ...STATUS.models, pricingFetchedAt, pricingPending,
+        pricingError: pricingPending ? undefined : { message: "private upstream detail" },
+      },
+    };
+    exported.statusStore.error = "";
+    return render(React.createElement(exported.Section, { fixtures: {} })).html;
+  };
+  const missing = failed(0);
+  const pending = failed(0, true);
+  const previous = failed(Date.now() - 60_000);
+  ok("没有报价时提示核实能力", missing?.includes("报价和能力未核实"));
+  ok("另一窗口报价仍在读取时不显示已核实", pending?.includes("报价和能力未核实"));
+  ok("保留最近快照时标明上次报价", previous?.includes("上次报价"));
+  ok("不展示上游错误细节", !String(missing + previous).includes("private upstream detail"));
+}
+
 group("[3] 半截数据不炸");
 // The panel is a slot entry: a component that throws is replaced by nothing, with one console line
 // nobody reads. Every tab therefore has to survive a status payload that is missing fields, and a

@@ -57,6 +57,12 @@ dsh plugin --profile <你的 profile> add $PWD
 
 `npm run verify:live` 默认登录 `DSHAPI_SITE`（未指定时为 `https://ai.svpai.net`），检查专用账号的已有 `dsh` 令牌和目录，不会创建令牌。需要用户提供 `DSHAPI_USER` 和 `DSHAPI_PASSWORD`。不要将密码写入命令历史或项目文件。只有同时设置 `DSHAPI_MODEL` 与 `DSHAPI_ALLOW_BILLABLE=1` 才会主动发起一次可能收费的对话。
 
+## 充值后第一次读取目录
+
+站点可能在余额为零时拒绝 `GET /v1/models`。余额转正后，目录和 `GET /api/pricing` 共用最多四秒的自动等待时间。面板和单测都走 `ModelCatalog.refreshForPanel`。先合并站点标注的出图能力、报价和分组，再通知宿主，避免第一次响应把仅出图模型当成聊天模型。并发加入其他请求时可单独结束等待。报价失败或响应中没有可识别的模型时保留余额、目录和最近一次有效报价，自动重试间隔至少一分钟，手动刷新目录可立即重试。退出时必须丢弃延迟返回的旧数据。
+
+复测时覆盖零余额登录、站外到账、兑换到账、报价失败、手动恢复和读取中退出。`test/edges.mjs` 中还要保留真实插件入口测试。不得为了确认能力发送模型请求。
+
 ## 测试怎么写
 
 三个文件，各管一件事：

@@ -55,6 +55,8 @@ Automatic probes were removed in 0.3.25. Upgrade **every** device and restart ol
 
 ## Troubleshooting
 
+**The balance changed but prices are missing.** Starting in 0.3.32, a newly unlocked model list waits for the site’s pricing and capability data. If prices are missing or marked as older, refresh the catalog or check the site. A model can still incur charges without a displayed price. Do not pay or redeem again after the balance has increased.
+
 Since 0.3.31, the panel request deadline includes reading the response body. If sign-in, redemption or a token change times out, refresh and check the site before repeating it. The operation may already have completed.
 
 | Symptom | Check |

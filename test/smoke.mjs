@@ -73,11 +73,7 @@ const routes = makeRoutes({
   }),
   site: () => site,
   refreshSite,
-  refreshCatalog: async (key) => {
-    const count = await catalog.refresh(key);
-    await catalog.refreshPricing().catch(() => {});
-    return count;
-  },
+  refreshCatalog: (key, signal) => catalog.refreshForPanel(key, signal),
   logger: { info() {}, warn() {} },
   version: "0.2.0-test",
 });

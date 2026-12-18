@@ -110,11 +110,7 @@ function routesFor(worldParts, overrides = {}) {
     }),
     site: () => site,
     refreshSite: async () => { site = moneyFromStatus(await worldParts.gateway.siteStatus()); return site; },
-    refreshCatalog: async (key) => {
-      const count = await worldParts.catalog.refresh(key);
-      await worldParts.catalog.refreshPricing().catch(() => {});
-      return count;
-    },
+    refreshCatalog: (key, signal) => worldParts.catalog.refreshForPanel(key, signal),
     announceCatalog: overrides.announceCatalog,
     siteStore: overrides.siteStore,
     recentStreams: () => [],
@@ -1391,7 +1387,7 @@ group("[53a] 用量只统计当前页内同一自然分钟、明确非流式的�
 
 // Some New API sites reject GET /v1/models at zero balance. Keep the site and its
 // credentials stable so the only reason a host could redraw is a catalogue event.
-async function gatedAccount() {
+async function gatedAccount(config) {
   const parts = await world({ quota: 0 });
   const realList = parts.gateway.gatewayModels.bind(parts.gateway);
   let reads = 0;
@@ -1403,7 +1399,7 @@ async function gatedAccount() {
     if (down) throw new GatewayError("service busy", { code: "upstream", status: 503 });
     return realList(...args);
   };
-  const call = caller(routesFor(parts, { announceCatalog: () => { updates++; } }));
+  const call = caller(routesFor(parts, { config, announceCatalog: () => { updates++; } }));
   const get = () => call("/api/dshapi/status");
   const post = (suffix, body = {}) => call("/api/dshapi" + suffix, { method: "POST", body });
   const login = await post("/auth", { username: "user", password: "secret" });
@@ -1545,6 +1541,208 @@ group("[58] 普通有余额站点与已缓存目录不会因核对余额反复�
   equal("已有目录不重复拉取", listCount(), reads);
   equal("已有正常目录不重复通知", releases, notices);
   equal("金额变更不触发推理", parts.fake.calls.filter(r => r.path.includes("completions")).length, 0);
+}
+
+
+group("[59] 真实插件入口在零余额恢复后返回含能力和报价的目录");
+{
+  // Exercise the production composition root. The old route-only helper
+  // awaited pricing, masking the race between /v1/models and /api/pricing.
+  const { apply } = await import("../lib/index.js");
+  const { fakeHost } = await import("./fake-world.mjs");
+  const fake = new FakeGateway({ quota: 0 });
+  const routes = [];
+  const host = fakeHost({ credentials: new FakeCredentials(), extra: {
+    webServer: { register(route) { routes.push(route); return () => {}; } },
+  } });
+  const original = globalThis.fetch;
+  let prices = 0;
+  let reads = 0;
+  let closed = false;
+  try {
+    globalThis.fetch = async (url, init) => {
+      const target = new URL(url);
+      if (target.origin !== SITE || closed) throw new Error("unexpected site");
+      if (target.pathname === "/v1/models") {
+        reads++;
+        if (!fake.quota) return Response.json({ error: { message: "Insufficient quota" } }, { status: 403 });
+      }
+      if (target.pathname === "/api/pricing") {
+        prices++;
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+      return fake.fetch(url, init);
+    };
+    apply(host.ctx, {
+      apiBase: SITE, sitePath: home.path("price-site.json"),
+      panelPath: home.path("price-panel.json"), modelsCachePath: home.path("price-models.json"),
+    });
+    const call = caller(routes);
+    const login = await call("/api/dshapi/auth", { method: "POST", body: { username: "user", password: "secret" } });
+    equal("真实入口允许零余额登录", login.status, 200);
+    equal("零余额时目录未开放", login.body.data.state.models.models.length, 0);
+    fake.quota = 5000000;
+    const results = await Promise.all([1, 2, 3].map(() => call("/api/dshapi/status")));
+    const first = results[0].body.data;
+    equal("到账状态保留余额", first.quota, 5000000);
+    ok("充值返回无需手动刷新，首次响应已标出绘图模型", results.every(({ body }) =>
+      body.data.models.models.find((entry) => entry.id === "painter")?.imageOut === true));
+    ok("首次响应已带报价表时间", first.models.pricingFetchedAt > 0);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await call("/api/dshapi/status");
+    equal("目录只读两次，包含最初失败", reads, 2);
+    equal("并发回到设置只合并读取一次价格", prices, 1);
+    equal("无模型测试", fake.calls.filter((e) => e.path.endsWith("completions")).length, 0);
+  } finally {
+    closed = true;
+    host.dispose();
+    globalThis.fetch = original;
+  }
+}
+
+
+group("[60] 报价读取失败仍保留到账结果，自动查询退避，手动刷新可以恢复");
+{
+  const a = await gatedAccount();
+  const pricing = a.gateway.pricing.bind(a.gateway);
+  let attempts = 0;
+  let down = true;
+  a.gateway.pricing = async (signal) => {
+    attempts++;
+    if (down) throw new GatewayError("pricing unavailable", { status: 503 });
+    return pricing(signal);
+  };
+  const paid = await a.post("/topup/redeem", { code: "GOOD-CODE" });
+  equal("报价故障不影响兑换回执", paid.status, 200);
+  equal("只增加一次余额", paid.body.data.state.quota, 1_000_000);
+  const snapshot = paid.body.data.state.models;
+  ok("目录保留，报价明确为不可用", !!snapshot.pricingError && snapshot.models.length > 0);
+  await a.get();
+  await a.get();
+  equal("不因状态变化重复请求报价", attempts, 1);
+  down = false;
+  const manual = await a.post("/models/refresh");
+  equal("手动刷新只读取一份新价格", attempts, 2);
+  const restored = manual.body.data.state.models;
+  ok("手动刷新恢复能力和价格", !restored.pricingError && restored.pricingFetchedAt > 0
+    && restored.models.some((m) => m.id === "painter" && m.imageOut));
+  down = true;
+  const stale = (await a.post("/models/refresh")).body.data.state.models;
+  ok("后续价格不可用时保留旧的出图标识", !!stale.pricingError
+    && stale.models.some((m) => m.id === "painter" && m.imageOut));
+  equal("明确刷新不受自动退避影响", attempts, 3);
+  equal("没有模型测试", a.fake.calls.filter((e) => e.path.endsWith("completions")).length, 0);
+}
+
+group("[61] 到账后目录和报价共享等待预算，报价超时不重复充值");
+{
+  const a = await gatedAccount({ controlTimeoutMs: 100 });
+  let observed;
+  const list = a.gateway.gatewayModels.bind(a.gateway);
+  a.gateway.gatewayModels = (key, signal) => {
+    observed = signal;
+    return list(key, signal);
+  };
+  let shared = false;
+  let aborted = false;
+  a.gateway.pricing = async (signal) => {
+    shared = !!observed && signal === observed;
+    if (!shared) throw new Error("missing shared deadline");
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 800);
+      const finish = () => { clearTimeout(timer); resolve(); };
+      if (signal.aborted) finish();
+      else signal.addEventListener("abort", finish, { once: true });
+    });
+    aborted = signal.aborted;
+    throw new Error("no pricing response");
+  };
+  a.fake.quota = 120;
+  const paid = await a.get();
+  ok("同一取消信号限制目录和报价", shared && aborted);
+  equal("慢报价不能吞掉余额变化", paid.body.data.quota, 120);
+  ok("慢报价不导致目录变空", paid.body.data.models.models.length > 0);
+  equal("站外入账不兑换、不推理", a.fake.calls.filter((e) =>
+    /topup|completions/.test(e.path)).length, 0);
+}
+
+group("[62] 失效的报价不允许进入其他账户");
+{
+  const a = await gatedAccount();
+  let release;
+  let started;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const pending = new Promise((resolve) => { started = resolve; });
+  const pricing = a.gateway.pricing.bind(a.gateway);
+  a.gateway.pricing = async () => {
+    started();
+    await gate;
+    return pricing();
+  };
+  a.fake.quota = 30;
+  const reading = a.get();
+  await Promise.race([pending, reading]);
+  const logout = await a.post("/logout");
+  release();
+  equal("无需等待报价即可退出", logout.status, 200);
+  equal("原状态响应作废", (await reading).status, 409);
+  equal("退出后不再触发旧账号的模型通知", a.updates(), 1);
+  const state = (await a.get()).body.data;
+  equal("退出后清空旧报价", state.models.pricingFetchedAt, 0);
+  equal("退出后没有旧目录", state.models.models.length, 0);
+}
+
+
+group("[63] 空报价表不能覆盖最近一次有效的价格与能力");
+{
+  const a = await gatedAccount();
+  const price = a.gateway.pricing.bind(a.gateway);
+  a.gateway.pricing = async () => ({ data: [] });
+  a.fake.quota = 240;
+  const paid = (await a.get()).body.data;
+  equal("空报价不影响入账", paid.quota, 240);
+  ok("空表首次返回时不标记为已核实", !!paid.models.pricingError && !paid.models.pricingFetchedAt);
+  a.gateway.pricing = price;
+  const previous = (await a.post("/models/refresh")).body.data.state.models;
+  ok("恢复后识别出图模型", previous.models.some((m) => m.id === "painter" && m.imageOut));
+  a.gateway.pricing = async () => ({ data: [null, {}, { model_name: "" }] });
+  const stale = (await a.post("/models/refresh")).body.data.state.models;
+  ok("只有无效行的报价表不覆盖最近一次能力", !!stale.pricingError
+    && stale.pricingFetchedAt === previous.pricingFetchedAt
+    && stale.models.some((m) => m.id === "painter" && m.imageOut));
+}
+
+group("[64] 并发等待目录或报价有自己的截止时间，不中止较早的手动刷新");
+{
+  const a = await gatedAccount();
+  a.fake.quota = 240;
+  const key = await a.session.apiKey();
+  for (const action of ["gatewayModels", "pricing"]) {
+    const original = a.gateway[action].bind(a.gateway);
+    let resume;
+    const hold = new Promise((resolve) => { resume = resolve; });
+    let calls = 0;
+    a.gateway[action] = async (...args) => {
+      calls++;
+      await hold;
+      return original(...args);
+    };
+    const read = (signal) => action === "pricing"
+      ? a.catalog.refreshPricing(signal)
+      : a.catalog.refresh(key, signal);
+    const first = read();
+    const ctl = new AbortController();
+    const second = read(ctl.signal).then(() => "finished", (error) => error.name);
+    ctl.abort();
+    const id = setTimeout(resume, 200);
+    const result = await second;
+    clearTimeout(id);
+    resume();
+    equal(action + " 自动等待可单独取消", result, "AbortError");
+    ok(action + " 共享的手动请求仍然成功", await first > 0);
+    equal(action + " 只读取一次", calls, 1);
+    a.gateway[action] = original;
+  }
 }
 
 report();
