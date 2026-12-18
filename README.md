@@ -14,9 +14,9 @@ dsh plugin --profile web add dsh-apis@latest
 
 在已有的 profile 上运行 `dsh plugin --profile web list dsh-apis dsh-sub2api --depth 0`，可核对这两个包的本地版本。面板与命令显示的版本不一致时，请检查是否连到了另一台设备、另一个 profile，或仍在运行的旧进程。
 
-**一台设备有多个 profile？** 可以先查看[离线版本检查脚本](https://github.com/pscly/dsh-sub2api/blob/main/scripts/check-dsh-versions.mjs)，保存原始文件后用 Node 22 以上版本运行 `node check-dsh-versions.mjs`。它只读 `DSH_HOME/profiles`（默认 `~/.dsh/profiles`）里的安装清单，不加载插件、不联网。加 `--show-names` 才显示 profile 名。先检查 `legacy`（移除探测前），再看 `titles`（旧标题策略）、`picker`（到账后聊天模型列表可能未更新）、`logout`（旧退出逻辑）和 `account`（旧标签页可能混淆换号后的用量）。`baseline` 只表示磁盘版本达到本次基线，`other`、`unverified`、`incomplete` 需手动核对。每台设备都要分别检查并重启 DSH。
+**一台设备有多个 profile？** 可以先查看[离线版本检查脚本](https://github.com/pscly/dsh-sub2api/blob/main/scripts/check-dsh-versions.mjs)，保存原始文件后用 Node 22 以上版本运行 `node check-dsh-versions.mjs`。它只读 `DSH_HOME/profiles`（默认 `~/.dsh/profiles`）里的安装清单，不加载插件、不联网。加 `--show-names` 才显示 profile 名。先检查 `legacy`（移除探测前），再看 `titles`（旧标题策略）、`picker`（到账后聊天模型列表可能未更新）、`logout`（旧退出逻辑）、`account`（旧标签页可能混淆换号后的用量）和 `timeout`（半截响应会让面板长时间等待）。`baseline` 只表示磁盘版本达到本次基线，`other`、`unverified`、`incomplete` 需手动核对。每台设备都要分别检查并重启 DSH。
 
-**安装后仍显示旧版？** 部分 DSH 使用的 pnpm 会等待新包发布满 24 小时，期间 `@latest` 可能仍选中上一版。建议保留校验设置，等待期结束后重新升级。可到[最新发布说明](https://github.com/pscly/dsh-api/releases/latest)核对版本与安装包校验值。
+**安装后仍显示旧版？** 部分 DSH 使用的 pnpm 会等待新包发布满 24 小时，期间 `@latest` 可能仍选中上一版。建议保留校验设置，等待期结束后重新升级。可到[最新发布说明](https://github.com/pscly/dsh-api/releases/latest)核对版本与安装包校验值。 如果报 `ERR_PNPM_NO_MATCHING_VERSION`，先检查当前镜像是否已收录对应版本。无需卸载插件或重建账号。
 
 首次升级时，如果本机没有足够的记录确认旧登录属于当前站点，插件会要求重新登录。请先核对域名，使用已有账号。无需重新注册或充值。
 
@@ -47,6 +47,8 @@ dsh plugin --profile web add dsh-apis@latest
 
 **价格是估算，核账请看用量。** 模型页区分按次、按 token 计费，并尽可能结合令牌分组。缺少分组倍率时，基础价无法代表实际扣费。缓存、输出长度、动态分组和站点优惠也会影响最终金额。用量包括该站点账号在其他客户端的记录，统计可能延迟。
 
+**离线检查显示 `legacy` 时**，先停止旧进程。0.2.0 到 0.3.24 的定时探测默认关闭，手动探测仍会调用模型。开启 `healthProbe` 后，旧进程每 30 分钟检查是否需要探测。0.3.23 和 0.3.24 引入 72 小时缓存，手动强制检查仍可能扣费。仅凭旧版本号无法判断是否发生了探测，请勿重新运行旧版来验证。
+
 如果曾使用 **0.3.24 或更早版本**，请检查所有仍运行的进程和其他设备。0.3.25 已移除当时的自动模型探测。更新一台设备不会替其他设备升级。出现疑问时记下时间、时区、模型、输入输出 token 和扣减量，再对照站点明细。不要在公开反馈里粘贴令牌、密码、邮箱、签名链接或完整账单。
 
 **核对集中出现的记录**。打开 **用量**，查看账号最近 30 条以内的记录。同一分钟内有至少 8 个不同型号的非流式用量时，面板会标出其中最近的一分钟。统计只用本页数据，包含其他客户端。它不能确定来源，也无法据此计算一整批的实扣。换号后请先刷新旧标签页。
@@ -58,6 +60,8 @@ dsh plugin --profile web add dsh-apis@latest
 **只发了一条消息，为什么有多笔用量？** 模型可能先请求读取文件，工具返回后再生成回答。可用[本机核对方法](https://github.com/pscly/dsh-sub2api/blob/main/scripts/check-dsh-turn.md)查看同一轮里的步骤和 token 数。只在本机处理你指定的会话，别把原文件发给客服。
 
 ## 常见问题
+
+0.3.31 起，面板请求的超时限制也覆盖响应正文。若登录、兑换或更新令牌时连接中断，请先刷新并核对站点记录。等待超时不能证明操作失败。
 
 | 情况 | 下一步 |
 |---|---|

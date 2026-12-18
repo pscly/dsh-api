@@ -14,9 +14,9 @@ Replace `web` with your active profile. Restart its DSH process after installing
 
 Run `dsh plugin --profile web list dsh-apis dsh-sub2api --depth 0` on an existing profile to check the installed versions. If the panel shows a different version, check which device, profile and running DSH process you are connected to.
 
-**Multiple profiles on one machine?** You can inspect the [offline version checker](https://github.com/pscly/dsh-sub2api/blob/main/scripts/check-dsh-versions.mjs), save the raw file and run `node check-dsh-versions.mjs` with Node 22+. It reads local package manifests under `DSH_HOME/profiles` (default `~/.dsh/profiles`) without loading plugins or contacting a site. Profile names are hidden unless you add `--show-names`. Look for `legacy` first (before probe removal), then `titles` (earlier title defaults), `picker` (a stale chat model list after top-up), `logout` (earlier sign-out handling) and `account` (stale tabs can mix up usage after an account switch). `baseline` checks the installed version only. Check `other`, `unverified` and `incomplete` manually. Repeat on each device and restart DSH.
+**Multiple profiles on one machine?** You can inspect the [offline version checker](https://github.com/pscly/dsh-sub2api/blob/main/scripts/check-dsh-versions.mjs), save the raw file and run `node check-dsh-versions.mjs` with Node 22+. It reads local package manifests under `DSH_HOME/profiles` (default `~/.dsh/profiles`) without loading plugins or contacting a site. Profile names are hidden unless you add `--show-names`. Look for `legacy` first (before probe removal), then `titles` (earlier title defaults), `picker` (a stale chat model list after top-up), `logout` (earlier sign-out handling), `account` (stale tabs can mix up usage after an account switch) and `timeout` (a partial response can leave the panel waiting). `baseline` checks the installed version only. Check `other`, `unverified` and `incomplete` manually. Repeat on each device and restart DSH.
 
-**Still on an older version?** Some DSH installations use pnpm with a 24-hour release age check. During that window `@latest` may select the previous version. Keep the check enabled and retry after the waiting period. See the [latest release](https://github.com/pscly/dsh-api/releases/latest) for the version and package checksum.
+**Still on an older version?** Some DSH installations use pnpm with a 24-hour release age check. During that window `@latest` may select the previous version. Keep the check enabled and retry after the waiting period. See the [latest release](https://github.com/pscly/dsh-api/releases/latest) for the version and package checksum. If you see `ERR_PNPM_NO_MATCHING_VERSION`, check whether your package mirror lists that version. Keep your plugin and account in place.
 
 An upgrade can require a fresh sign-in if local records cannot confirm which site owns the old session. Check the domain and use your existing account. You do not need to register or pay again.
 
@@ -41,6 +41,8 @@ Sign-in, synchronisation and diagnostics read management endpoints or the model 
 
 Actual conversations, follow-up model calls after tools and host compaction can incur separate charges. Enabling `billableSessionTitles` or automatic retries can add requests. Model prices are estimates that may include a token or account group ratio. A base price alone cannot predict the final debit. The site's usage log can include other clients and can lag behind the balance.
 
+**If the offline check reports `legacy`**, stop the old process first. Versions 0.2.0 through 0.3.24 had a manual probe that could incur charges. Scheduled probing was off by default. With `healthProbe` enabled, the old process checked every 30 minutes. Versions 0.3.23 and 0.3.24 added a 72-hour cache. Manual checks could still bypass it. A version number alone cannot establish the cause of a charge. Avoid running an old version to reproduce a charge.
+
 Automatic probes were removed in 0.3.25. Upgrade **every** device and restart old processes, especially those running 0.3.24 or earlier. When reporting an unexpected debit, include the timestamp and zone, model, token counts and amount. Keep credentials, email addresses, payment links and complete statements private.
 
 **Several models in a minute?** Open **用量**. The panel checks up to 30 visible records and highlights the latest minute with non-streaming usage across at least eight distinct models. Other clients can appear here. This sample cannot identify the source or establish a full charge. Refresh older tabs after switching accounts.
@@ -52,6 +54,8 @@ Automatic probes were removed in 0.3.25. Upgrade **every** device and restart ol
 **More than one charge for one message?** A model may ask to read a file and answer after the tool returns. [Check the local steps and token counts](https://github.com/pscly/dsh-sub2api/blob/main/scripts/check-dsh-turn.md#check-one-conversation-offline) against site usage. Keep your original conversation file private.
 
 ## Troubleshooting
+
+Since 0.3.31, the panel request deadline includes reading the response body. If sign-in, redemption or a token change times out, refresh and check the site before repeating it. The operation may already have completed.
 
 | Symptom | Check |
 |---|---|
