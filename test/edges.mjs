@@ -63,7 +63,7 @@ async function world(options = {}) {
 
 /** Call one route in-process. */
 function caller(routes) {
-  return async function call(path, { method = "GET", body, origin = SITE, remoteAddress = "127.0.0.1", contentType } = {}) {
+  return async function call(path, { method = "GET", body, origin = SITE, remoteAddress = "127.0.0.1", contentType, viewId } = {}) {
     const route = routes.find((entry) => entry.path === path);
     if (route === undefined) throw new Error(`no route: ${path}`);
     const chunks = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
@@ -71,6 +71,7 @@ function caller(routes) {
       method,
       headers: {
         host: "relay.example.com",
+        ...(viewId !== undefined ? { "x-dsh-account-view": viewId } : {}),
         ...(origin === undefined ? {} : { origin }),
         ...(method === "GET" ? {} : { "content-type": contentType ?? "application/json" }),
       },
@@ -1316,6 +1317,76 @@ group("[53] 正在加载的旧用量不能回到退出后的面板");
   equal("退出成功", logout.status, 200);
   equal("旧响应拒绝", result.status, 409);
   ok("没有旧账号记录", !JSON.stringify(result.body).includes("old-private-model"));
+}
+
+group("[53c] 诊断和登录不能把未知额度变成零，正余额字符串也能恢复模型");
+{
+  const parts = await world();
+  const call = caller(routesFor(parts));
+  parts.fake.quota = null;
+  const result = await call("/api/dshapi/auth", { method: "POST", body: { username: "user", password: "secret" } });
+  equal("未知额度仍是未知", result.body.data.state.quota, null);
+  ok("没有误报零余额", !JSON.stringify(result.body.data.steps).includes("剩余额度 0"));
+  const diag = await call("/api/dshapi/diagnose");
+  const detail = diag.body.data.checks.find(x => x.id === "quota").detail;
+  ok("诊断不误报余额", !detail.includes("0 额度") && !detail.includes("0.00"), detail);
+  const gated = await gatedAccount();
+  gated.fake.quota = "500000";
+  const fresh = await gated.get();
+  equal("字符串转为可核对的数值", fresh.body.data.quota, 500000);
+  ok("正余额后不再卡在空目录", fresh.body.data.models.models.length > 0);
+}
+
+group("[53b] 另一页先切换账号，过时的账单和模型页必须先刷新");
+{
+  const parts = await world();
+  const call = caller(routesFor(parts));
+  const auth = () => call("/api/dshapi/auth", { method: "POST", body: { username: "user", password: "secret" } });
+  const first = (await auth()).body.data.state;
+  const viewId = first.viewId;
+  ok("已登录面板有不带账号的只读标识", /^[0-9a-f-]{36}$/.test(viewId));
+  equal("同账号重新打开状态仍有效", (await call("/api/dshapi/status")).body.data.viewId, viewId);
+  equal("可读取当前模型", (await call("/api/dshapi/models", { viewId })).body.data.viewId, viewId);
+  await call("/api/dshapi/logout", { method: "POST", body: {} });
+  const second = (await auth()).body.data.state;
+  ok("即使原账号重登也换标识", second.viewId !== viewId);
+  const requests = parts.fake.calls.length;
+  for (const path of ["usage", "topup", "models", "diagnose"]) {
+    const result = await call("/api/dshapi/" + path, { viewId });
+    equal(path + " 不接受过时视图", result.status, 409);
+    equal(path + " 不返回新账号数据", result.body.data, undefined);
+  }
+  equal("过时读取不请求上游", parts.fake.calls.length, requests);
+  equal("刷新后恢复读取", (await call("/api/dshapi/usage", { viewId: second.viewId })).body.data.viewId, second.viewId);
+  equal("兼容旧面板的同源读取", (await call("/api/dshapi/usage")).status, 200);
+}
+
+group("[53a] 用量只统计当前页内同一自然分钟、明确非流式的多模型消费记录");
+{
+  const parts = await world();
+  const call = caller(routesFor(parts));
+  await call("/api/dshapi/auth", { method: "POST", body: { username: "user", password: "secret" } });
+  const minute = 1800000000;
+  const make = (n, start = minute) => Array.from({ length: n }, (_, i) => ({
+    type: 2, is_stream: false, created_at: start + i, model_name: `m${i}`, quota: 9,
+  }));
+  const find = async (items) => {
+    parts.gateway.logs = async () => ({ items, total: items.length });
+    const res = await call("/api/dshapi/usage");
+    equal("仍能正常读取明细", res.status, 200);
+    return res.body.data.recentBurst;
+  };
+  const seven = make(7);
+  const last = { ...seven[0], model_name: "m7", created_at: minute + 59 };
+  for (const patch of [
+    { type: 1 }, { type: 5 }, { type: undefined }, { is_stream: true }, { is_stream: undefined },
+    { is_stream: 0 }, { model_name: " m2 " }, { model_name: "  " },
+    { created_at: minute + 60 }, { created_at: minute - 1 }, { created_at: null },
+  ]) equal("忽略非用量、重复型号、其他分钟及未知流式状态", await find([...seven, { ...last, ...patch }]), undefined);
+  const matched = await find([...make(10, minute - 60), ...seven, last, seven[0]].reverse());
+  equal("只概述最近符合的分钟", JSON.stringify(matched),
+    JSON.stringify({ minuteStart: minute, modelCount: 8, recordCount: 9 }));
+  equal("不计超出当前页的记录", await find([...Array(23).fill(last), ...seven.slice(0,6), last, seven[6]]), undefined);
 }
 
 // Some New API sites reject GET /v1/models at zero balance. Keep the site and its

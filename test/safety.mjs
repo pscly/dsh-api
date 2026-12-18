@@ -39,6 +39,80 @@ test("even an opt-in retry stops if the caller cancels during backoff", async ()
   assert.equal(calls, 1);
 });
 
+test("even opt-in retries stop on cancellation, ambiguous timeouts and explicit rejection", async () => {
+  const specimens = [
+    ["abort", Object.assign(new Error("This operation was aborted"), { name: "AbortError" })],
+    ["timeout", Object.assign(new Error("Request timed out"), { name: "TimeoutError" })],
+    ["transport deadline", { failure: "TIMEOUT" }],
+    ["socket deadline", { code: "ETIMEDOUT" }],
+    ["wrapped deadline", { failure: "TRANSPORT", message: "fetch failed", cause: { code: "UND_ERR_HEADERS_TIMEOUT" } }],
+    ["wrapped abort", { failure: "TRANSPORT", cause: { name: "AbortError" } }],
+    ["cancelled", { failure: "TRANSPORT", code: "ABORT_ERR" }],
+    ["idle timer", new Error("aborted")],
+    ["unauthorized", { status: 401, message: "fetch failed" }],
+    ["request timeout", { status: 408, message: "aborted" }],
+    ["gateway deadline", { facts: { status: 504 }, message: "Gateway Timeout" }],
+    ["edge deadline", { status: 524 }],
+  ];
+  const counts = await Promise.all(specimens.map(async ([label, failure]) => {
+    let calls = 0;
+    const adapter = new Adapter({
+      session: () => ({ requireApiKey: async () => "fixture" }),
+      transportRetries: () => 1,
+    });
+    adapter.service = {
+      routes: () => [{ models: [{ id: "m" }] }],
+      async *stream() { calls++; throw failure; },
+    };
+    await assert.rejects(adapter.stream({ model: "m", messages: [] }).next());
+    return [label, calls, adapter.recentStreams().length];
+  }));
+  assert.deepEqual(counts, specimens.map(([label]) => [label, 1, 1]));
+});
+
+test("operator retries still handle a pre-output 502 without logging upstream content", async () => {
+  let calls = 0;
+  const events = [];
+  const adapter = new Adapter({
+    session: () => ({ requireApiKey: async () => "fixture" }),
+    transportRetries: () => 1,
+    logger: { warn: message => events.push(message) },
+  });
+  adapter.service = {
+    routes: () => [{ models: [{ id: "m" }] }],
+    async *stream() {
+      calls++;
+      if (calls === 1) throw { status: 502, code: "private-id", message: "private-upstream-echo" };
+      yield { type: "finish" };
+    },
+  };
+  for await (const _ of adapter.stream({ model: "m", messages: [] })) { /* drain */ }
+  assert.equal(calls, 2);
+  assert.equal(events.length, 1);
+  assert.match(events[0], /502/);
+  assert.deepEqual(adapter.recentStreams().map(e => [e.outcome, e.retries]), [["retried", 0], ["ok", 1]]);
+  assert.doesNotMatch(JSON.stringify([events, adapter.recentStreams()]), /private/);
+});
+
+test("diagnostics never retain an error body or arbitrary upstream classification", async () => {
+  const events = [];
+  const adapter = new Adapter({
+    session: () => ({ requireApiKey: async () => "fixture" }),
+    logger: { warn: message => events.push(message) },
+  });
+  adapter.service = {
+    routes: () => [{ models: [{ id: "m" }] }],
+    async *stream() {
+      throw { status: 400, failure: "private-class", code: "private-account", message: "private-prompt" };
+    },
+  };
+  await assert.rejects(adapter.stream({ model: "m", messages: [] }).next());
+  const [failure] = adapter.recentStreams();
+  assert.equal(failure.status, 400);
+  assert.equal(failure.outcome, "failed");
+  assert.doesNotMatch(JSON.stringify([events, failure]), /private/);
+});
+
 test("a fresh install has no default model override or cross-profile cache", async () => {
   assert.doesNotMatch(await readFile(new URL("../cordis.patch.yml", import.meta.url), "utf8"), /id:\s*agent-default-model/);
   assert.notEqual(resolveConfig({}, "web").modelsCachePath, resolveConfig({}, "cli").modelsCachePath);
@@ -292,7 +366,7 @@ test("token lookup checks later pages and refuses missing or repeated pages", as
   }
 });
 
-import { factsFromPricing, formatQuota, pricePerMTokens, quoteContext } from "../lib/pricing.js";
+import { buildFactTable, factsFromPricing, formatQuota, moneyFromStatus, pricePerMTokens, quoteContext } from "../lib/pricing.js";
 import { GatewayError } from "../lib/util.js";
 
 test("the token group changes only the quote, not the balance or historical debit", () => {
@@ -350,6 +424,103 @@ test("diagnostics stay in one profile and drop in-flight completions on sign-out
   assert.equal(adapter.recentStreams().length, 1);
 });
 
+test("stopping a partial response records just one local attempt without retrying", async () => {
+  const account = { epoch: 0, requireApiKey: async () => "fixture" };
+  const adapter = new Adapter({ session: () => account, transportRetries: () => 3 });
+  let calls = 0;
+  let closed = 0;
+  adapter.service = {
+    routes: () => [{ models: [{ id: "abc" }] }],
+    async *stream({ options }) {
+      calls++;
+      try {
+        yield { type: "text-delta", text: "private response" };
+        if (options.signal.aborted) return;
+        yield { type: "finish", reason: { kind: "stop" } };
+      } finally { closed++; }
+    },
+  };
+  const start = (ctrl) => adapter.stream({ model: "abc", messages: [{ role: "user" }], signal: ctrl.signal });
+  const outcomes = () => adapter.recentStreams().map((x) => x.outcome);
+  const ctrl = new AbortController();
+  const partial = start(ctrl);
+  await partial.next();
+  assert.deepEqual(outcomes(), []);
+  ctrl.abort();
+  await partial.return();
+  await partial.return();
+  assert.deepEqual(outcomes(), ["aborted"]);
+  const noSignal = start(new AbortController());
+  await noSignal.next();
+  await noSignal.return();
+  assert.deepEqual(outcomes(), ["aborted", "interrupted"]);
+  const finish = start(new AbortController());
+  await finish.next();
+  assert.equal((await finish.next()).value.type, "finish");
+  await finish.return();
+  const soft = new AbortController();
+  const cancelled = start(soft);
+  await cancelled.next();
+  soft.abort();
+  assert.equal((await cancelled.next()).done, true);
+  assert.deepEqual(outcomes(), ["aborted", "interrupted", "ok", "aborted"]);
+  for (const entry of adapter.recentStreams()) {
+    assert.equal(entry.retries, 0);
+    assert.equal(entry.purpose, "chat");
+    assert.ok(!JSON.stringify(entry).includes("private"));
+  }
+  const otherAccount = start(new AbortController());
+  await otherAccount.next();
+  account.epoch++;
+  await otherAccount.return();
+  assert.deepEqual(outcomes(), []);
+  assert.equal(calls, 5);
+  assert.equal(closed, 5);
+});
+
+test("usage hints only retain the declared request type and last role, never copy content", async () => {
+  const account = { epoch: 1, requireApiKey: async () => "fixture" };
+  let base = "https://before.invalid";
+  let paidTitles = false;
+  const adapter = new Adapter({
+    session: () => account,
+    apiBase: () => base,
+    billableSessionTitles: () => paidTitles,
+  });
+  let calls = 0;
+  adapter.service = {
+    routes: () => [{ models: [{ id: "abc" }] }],
+    async *stream() { calls++; yield { type: "text-delta", text: "private reply" }; },
+  };
+  const send = async (purpose, role = "user") => {
+    const messages = [{ role, content: [{ type: "text", text: "private question" }] }];
+    for await (const _ of adapter.stream({ model: "abc", messages, purpose, sessionId: "private-id" })) { /* drain */ }
+  };
+  await send("session-title");
+  assert.equal(calls, 0);
+  assert.deepEqual(adapter.recentStreams(), []);
+  paidTitles = true;
+  const begin = Date.now();
+  for (const [purpose, role] of [
+    [undefined, "user"], [undefined, "tool"], ["compaction", "tool"], ["session-title", "user"],
+    ["auto-review", "user"], ["timeline-report", "user"], ["private-unrecognized", "user"],
+    [undefined, "assistant"],
+  ]) await send(purpose, role);
+  const entries = adapter.recentStreams();
+  assert.equal(calls, 8);
+  assert.deepEqual(entries.map(x => x.purpose), [
+    "chat", "tool-followup", "compaction", "session-title", "auto-review", "timeline-report", "other", "other",
+  ]);
+  assert.ok(entries.every(x => Number.isSafeInteger(x.startedAt) && x.startedAt >= begin && x.startedAt <= x.at));
+  assert.ok(!JSON.stringify(entries).includes("private"));
+  base = "https://after.invalid";
+  assert.deepEqual(adapter.recentStreams(), []);
+  await send(undefined);
+  assert.equal(adapter.recentStreams().length, 1);
+  account.epoch++;
+  assert.deepEqual(adapter.recentStreams(), []);
+});
+
 test("a site change during credential resolution prevents transport", async () => {
   let base = "https://before.invalid";
   const adapter = new Adapter({
@@ -391,12 +562,32 @@ test("a mismatched gateway cannot consume a legacy session before its owner upgr
   assert.equal((await right.store.read()).email, legacy.account.email);
 });
 
+test("malformed site pricing cannot masquerade as free calls or a trusted rate", () => {
+  const money = { displayType: "CNY", symbol: "¥", quotaPerUnit: 500000, rate: 1 };
+  for (const malformed of [null, false, true, [], [2], " ", "0xF", "1e999", "100,000", {}]) {
+    const row = { model_name: "test", model_ratio: malformed, cache_ratio: malformed };
+    assert.equal(factsFromPricing(row).ratio, undefined);
+    assert.equal(factsFromPricing({ ...row, model_ratio: 1 }).cacheRatio, undefined);
+    assert.equal(factsFromPricing({ ...row, quota_type: 1, model_price: malformed }).perCall, undefined);
+    assert.equal(buildFactTable({ group_ratio: { pro: malformed } }).groupRatio.pro, undefined);
+    assert.equal(quoteContext(money, { pro: malformed }, "pro").priceBasis, "base");
+    assert.equal(moneyFromStatus({ price: malformed }).priceRatio, undefined);
+    assert.equal(pricePerMTokens({ ratio: malformed }, money), undefined);
+    assert.equal(formatQuota(malformed, money).text, "—");
+    assert.equal(formatQuota(malformed, money).amount, null);
+  }
+  assert.equal(factsFromPricing({ model_name: "zero", model_ratio: "0" }).ratio, 0);
+  assert.equal(factsFromPricing({ model_name: "test", model_ratio: "0.5", cache_ratio: "0" }).cacheRatio, 0);
+  assert.equal(formatQuota("1e2", money).text, "¥0.0002");
+  assert.equal(formatQuota(0.2, { ...money, displayType: "TOKENS" }).text, "0.20 额度");
+});
+
 test("micro-debits remain visible on either side of a whole unit", () => {
   const money = { displayType: "CNY", symbol: "¥", quotaPerUnit: 500000, rate: 1 };
   assert.equal(formatQuota(499923, money).text, "¥0.999846");
   assert.equal(formatQuota(77, money).text, "¥0.000154");
   assert.equal(formatQuota(500000077, money).text, "¥1000.000154");
-  assert.equal(formatQuota(-1, money).text, "¥-0.000002");
+  assert.equal(formatQuota(-1, money).text, "-¥0.000002");
   assert.match(formatQuota(1, { ...money, quotaPerUnit: 1e14 }).text, /1(?:\.0+)?e-14/);
   assert.equal(formatQuota(0, money).text, "¥0.00");
 });
@@ -486,6 +677,35 @@ test("copy never reveals the API credential, including a denied clipboard", asyn
   }
 });
 
+test("numeric profile strings stay usable and malformed quota stays unknown", async () => {
+  const api = new NewApiApi({ apiBase: () => "https://example.org", timeoutMs: () => 500 });
+  const load = async (quota) => {
+    api.control = async () => ({ payload: { success: true, data: {
+      quota, used_quota: "0", request_count: "8", group: "default",
+    } } });
+    return api.profile({});
+  };
+  for (const value of [null, undefined, false, true, [], [2], {}, " ", "", "0xF", "1e309"]) {
+    assert.equal((await load(value)).quota, undefined);
+  }
+  assert.deepEqual(await load(" 500000 "), { quota: 500000, used_quota: 0, request_count: 8, group: "default" });
+  assert.equal((await load("0")).quota, 0);
+  assert.equal((await load(-50)).quota, -50);
+});
+
+test("a redemption with no numeric amount does not turn into zero or guessed credit", async () => {
+  const api = new NewApiApi({ apiBase: () => "https://example.org", timeoutMs: () => 500 });
+  const read = async (data) => {
+    api.control = async () => ({ payload: { success: true, data } });
+    return (await api.redeem({}, "EXAMPLE")).added;
+  };
+  for (const value of [null, false, [], [10], {}, " ", "", "0x20", "1e9999"]) {
+    assert.equal(await read(value), undefined);
+  }
+  assert.equal(await read(0), 0);
+  assert.equal(await read(" 1000 "), 1000);
+});
+
 test("a missing or malformed ledger never becomes an empty statement", async () => {
   const api = new NewApiApi({ apiBase: () => "https://example.org", timeoutMs: () => 500 });
   const set = (data) => { api.control = async () => ({ payload: { success: true, data } }); };
@@ -510,4 +730,58 @@ test("a missing or malformed ledger never becomes an empty statement", async () 
   }
   set([valid, { timestamp: "1800000000000", used_quota: "-4" }, { ...valid, quota: 0 }]);
   assert.deepEqual(await api.quotaDates({}), [valid, { ...valid, quota: -4 }, { ...valid, quota: 0 }]);
+});
+
+test("no renewal when the site changes while reading the account", async () => {
+  let site = "https://one.example.org";
+  const { store, account } = fixture(credentials(), "web", () => site);
+  await store.write({ ...account, accessExpiresAt: 1, refreshCookie: "test-grant" });
+  let rotations = 0;
+  store.deps.api.refresh = async () => { rotations++; return { accessToken: "old-rotation", refreshCookie: "old-next" }; };
+  const read = store.read.bind(store);
+  store.read = async () => {
+    const stored = await read();
+    site = "https://other.example.org";
+    return stored;
+  };
+  const result = await Promise.allSettled([store.usable()]);
+  assert.equal(rotations, 0);
+  assert.equal(result[0].status, "rejected");
+  site = "https://one.example.org";
+  assert.equal((await read()).accessToken, account.accessToken);
+});
+
+test("explicit login wins over an older rotation for the same account", async () => {
+  for (const denied of [false, true]) {
+    const { store, account } = fixture(credentials());
+    const reply = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    store.deps.api.refresh = () => { started.resolve(); return reply.promise; };
+    await store.write({ ...account, accessExpiresAt: 1, refreshCookie: "test-grant" });
+    const pending = Promise.allSettled([store.usable()]);
+    await started.promise;
+    await store.write({ ...account, accessToken: "signed-in-again" }, { login: true });
+    if (denied) reply.reject(new GatewayError("expired", { status: 401, code: "re_auth_required" }));
+    else reply.resolve({ accessToken: "old-rotation", refreshCookie: "old-next" });
+    const [old] = await pending;
+    assert.equal((await store.read())?.accessToken, "signed-in-again");
+    assert.equal(old.status, "rejected");
+  }
+});
+
+test("a late 401 cannot retry a refresh already known to be invalid", async () => {
+  const { store, account } = fixture(credentials());
+  await store.write({ ...account, refreshCookie: "test-only" });
+  const delayed = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let count = 0;
+  const expired = new GatewayError("expired", { status: 401, code: "re_auth_required" });
+  store.deps.api.refresh = async () => { count++; throw expired; };
+  const slow = assert.rejects(store.control(() => { started.resolve(); return delayed.promise; }));
+  await started.promise;
+  await assert.rejects(store.control(async () => { throw expired; }));
+  delayed.reject(expired);
+  await slow;
+  assert.equal((await store.read()).accessToken, "");
+  assert.equal(count, 1);
 });
