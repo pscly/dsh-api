@@ -7,7 +7,7 @@
  * consulted, and a search field that did not exist on the object. `node --check`
  * only parses; it never notices any of them.
  *
- * Deliberately dependency-free: the package ships no devDependencies, and adding
+ * Deliberately dependency-free: adding
  * a linter would make every contributor download one to run `npm test`.
  *
  * Usage: node scripts/check-unused.mjs
@@ -51,7 +51,7 @@ const problems = [];
 let checked = 0;
 
 for (const pattern of SOURCES) {
-  for await (const path of glob(pattern)) {
+  for await (const path of glob(pattern, { exclude: ["**/node_modules/**"] })) {
     const source = await readFile(path, "utf8");
     checked += 1;
     for (const name of unusedImports(source)) {

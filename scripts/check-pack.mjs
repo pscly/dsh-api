@@ -13,6 +13,8 @@ const manifest = JSON.parse(await readFile(new URL("../package.json", import.met
 
 /** Files a published plugin must contain, with the reason. */
 const REQUIRED = [
+  ["lib/openai-transport.js", "对话协议组件"],
+  ["docs/TRANSPORT.md", "协议组件的来源和构建方法"],
   ["lib/index.js", "Host 入口"],
   ["lib/client.js", "浏览器面板"],
   ["lib/gateways/newapi/api.js", "网关实现"],

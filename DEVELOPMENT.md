@@ -55,7 +55,7 @@ dsh plugin --profile <你的 profile> add $PWD
 
 使用独立的 `HOME` 和 `DSH_HOME`。CI 通过 `DSH_PACKAGES` 链接独立的 DSH。`test/safety.mjs` 验证同步、重试、本地标题、账户切换、分组价格与主机身份。安装测试使用模拟服务并统计请求数。只看目录不得产生推理请求。
 
-`npm run verify:live` 默认登录 `DSHAPI_SITE`（未指定时为 `https://ai.svpai.net`），检查专用账号的已有 `dsh` 令牌和目录，不会创建令牌。需要用户提供 `DSHAPI_USER` 和 `DSHAPI_PASSWORD`。不要将密码写入命令历史或项目文件。只有同时设置 `DSHAPI_MODEL` 与 `DSHAPI_ALLOW_BILLABLE=1` 才会主动发起一次可能收费的对话。
+`npm run verify:live` 默认登录 `DSHAPI_SITE`（未指定时为 `https://ai.svpai.net`），检查专用账号的已有 `dsh` 令牌和目录，不会创建令牌。需要用户提供 `DSHAPI_USER` 和 `DSHAPI_PASSWORD`。不要将密码写入命令历史或项目文件。可用 `DSHAPI_MODEL` 精确核对某个型号是否在目录中。旧的计费开关不再生效，命令不发送推理请求，也不会保存模型缓存。
 
 ## 充值后第一次读取目录
 
@@ -148,3 +148,9 @@ node scripts/screenshots/capture.mjs --base http://127.0.0.1:8099
 6. **同一个凭据引用不能在两个地方各算一遍** —— 存储和读取各写一份规则，profile 一多就会对不上，
    症状是"明明登录了，聊天却 401"。
 7. **`Origin` 存在时不能因为"来自本机"就放过** —— 任意网页都能向 127.0.0.1 发 `text/plain` POST。
+
+## 依赖与发布检查
+
+请先在干净的源码副本执行 `npm ci`，再用 `DSH_PACKAGES` 指向同一套 DSH 的 `@deepseek-ai` 目录。`node scripts/link-host.mjs` 会核对模块名称与版本。遇到缺失的必需模块、混装版本或已有的实体目录时会停止。检查脚本的 semver 只用于开发。不要在日常 profile 中运行开发脚本。
+
+DSH 通过宿主加载器提供共享模块。直接在独立 profile 里运行 `pnpm peers check` 可能报告缺少这些模块。请在包含真实宿主的环境核对版本和插件加载结果，避免在 profile 里单独补装第二份运行时。对话协议组件另有[可复现构建步骤](docs/TRANSPORT.md)，提交前运行 `npm run check:transport`。

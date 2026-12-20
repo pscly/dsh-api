@@ -108,6 +108,17 @@ group("[2] 每个标签页都能渲染");
   }
 }
 
+group("[2a] 升级后恢复模型筛选");
+{
+  for (const [saved, active] of [["removed-filter", "全部"], ["reasoning", "思考"]]) {
+    const { exported } = loadClient({ storage: new Map([["dsh-api:filter", saved]]) });
+    exported.statusStore.state = STATUS;
+    const { html } = render(React.createElement(exported.Section, { fixtures: {} }));
+    const pressed = [...(html || "").matchAll(/class="da-filter" aria-pressed="true">([^<]+)</g)];
+    equal("筛选按钮与实际列表一致 " + saved, pressed.map(m => m[1]), [active]);
+  }
+}
+
 group("[2b] 报价失败不能把上次读到的价格当作最新结果");
 {
   const { exported } = loadClient({ storage: new Map([["dsh-api:tab", "models"]]) });

@@ -18,6 +18,8 @@ jobs:
             dsh: '0.2.2-rc.5'
           - node: '24.x'
             dsh: '0.3.0-rc.3'
+          - node: '24.x'
+            dsh: '0.3.0-rc.4'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,9 +34,14 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/host" --ignore-scripts --no-audit --no-fund "@deepseek-ai/dsh@${{ matrix.dsh }}"
           DSH_PACKAGES="$RUNNER_TEMP/host/node_modules/@deepseek-ai" node scripts/link-host.mjs
 
+      - name: Reproduce the bundled chat transport
+        run: |
+          npm ci --prefix scripts/transport --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+          npm run check:transport
+
       - name: Check source and package
         run: |
-          find lib test scripts -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n1 node --check
+          find lib test scripts -name node_modules -prune -o -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n1 node --check
           node scripts/check-dead-exports.mjs
           node scripts/check-identity.mjs
           node scripts/check-links.mjs

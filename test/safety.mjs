@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { HarnessError } from "@deepseek-ai/dsh-llm";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { resolveConfig } from "../lib/config.js";
@@ -539,6 +540,15 @@ test("diagnostic errors do not reflect signed URLs, cookies, passwords or keys",
     'new_api_refresh=private-value; HttpOnly', 'Bearer private-value',
     'sk-private-value', 'password=private-value', 'https://id:private-value@site.test',
     JSON.stringify({ access_token: "private-value", password: 'quote" private-value' }),
+    JSON.stringify({ accessToken: "private-value", refreshToken: "private-value", newPassword: "private-value",
+      apiKey: "private-value", redeemCode: "private-value", expectedViewId: "private-value" }),
+    'X-API-Key: private-value', 'X-DSH-Account-View: private-value', 'Cookie: session=private-value; other=private-value',
+    'https://example.org/checkout/PC1?sign=private-value&sig=private-value&apiKey=private-value',
+    'refreshToken=private-value&newPassword=private-value&redeemCode=private-value',
+    'Authorization: Basic private-value', 'Set-Cookie: session=private-value; Path=/; HttpOnly',
+    'accessToken: private-value', '{"refreshToken":"private-value',
+    'password="several words private-value"', 'api_key=private-value',
+
   ];
   for (const sample of samples) {
     assert.doesNotMatch(redactSecrets(sample), /private-value/);
@@ -816,4 +826,236 @@ test("sidebar waits for initial DSH sessions even when the public snapshot has n
     if (disabled) assert.equal(button.props["aria-busy"], "true");
     else assert.equal(typeof button.props.onClick, "function");
   }
+});
+
+test("a late automatic key adoption preserves an explicit choice and its group", async () => {
+  const { store, account, setKeys } = fixture(credentials());
+  await store.write(account);
+  let finish;
+  setKeys(new Promise(resolve => { finish = resolve; }));
+  const listing = store.apiKey();
+  await new Promise(resolve => setImmediate(resolve));
+  await store.setApiKey("sk-explicit", "chosen");
+  const revision = store.keyRevision;
+  finish([{ id: 71, name: "dsh", status: "active", groupId: "older", key: "sk-first" }]);
+  assert.equal(await listing, "sk-explicit");
+  assert.equal(await store.apiKey(), "sk-explicit");
+  assert.equal((await store.read()).tokenGroup, "chosen");
+  assert.equal(store.adoption(), undefined);
+  assert.equal(store.keyRevision, revision);
+  await store.setApiKey("sk-explicit", "chosen");
+  assert.equal(store.keyRevision, revision);
+});
+
+test("a key replacement during preparation prevents a request under the stale key", async () => {
+  const account = { epoch: 3, keyRevision: 0, requireApiKey: async () => { account.keyRevision++; return "fixture"; } };
+  const adapter = new Adapter({ session: () => account });
+  let sent = 0;
+  adapter.service = {
+    routes: () => [{ models: [{ id: "old" }] }],
+    async *stream() { sent++; yield { type: "finish", reason: { kind: "stop" } }; },
+  };
+  await assert.rejects(adapter.stream({ model: "old", messages: [] }).next(), { code: "account_changed" });
+  assert.equal(sent, 0);
+});
+
+test("a login, key or site change stops late chunks without a second attempt", async () => {
+  for (const changed of ["epoch", "keyRevision", "site"]) {
+    const account = { epoch: 1, keyRevision: 1, requireApiKey: async () => "fixture" };
+    let base = "https://one.example", sent = 0, closed = 0;
+    const adapter = new Adapter({ session: () => account, apiBase: () => base, transportRetries: () => 1 });
+    adapter.service = {
+      routes: () => [{ models: [{ id: "old" }] }],
+      async *stream() {
+        sent++;
+        try {
+          yield { type: "text-delta", text: "first" };
+          yield { type: "text-delta", text: "private-late" };
+          yield { type: "finish", reason: { kind: "stop" } };
+        } finally { closed++; }
+      },
+    };
+    const stream = adapter.stream({ model: "old", messages: [] });
+    assert.equal((await stream.next()).value.text, "first");
+    if (changed === "site") base = "https://two.example";
+    else account[changed]++;
+    await assert.rejects(stream.next(), (error) => {
+      assert.ok(error instanceof HarnessError, "DSH must retain the reason for stopping the old turn");
+      assert.equal(error.code, "account_changed");
+      assert.match(error.message, /核对用量/);
+      return true;
+    });
+    assert.deepEqual([sent, closed], [1, 1]);
+    assert.deepEqual(adapter.recentStreams(), []);
+  }
+});
+
+test("the bundled verification command only checks the existing key's catalogue, including legacy options", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const runner = [
+    'import assert from "node:assert/strict";',
+    'import { FakeGateway } from "./test/fake-world.mjs";',
+    'const fake = new FakeGateway();',
+    'if (process.env.WITH_KEY === "1") fake.tokens.push({ id: 81, name: "dsh", key: "only-local-private-key", status: 1 });',
+    'globalThis.fetch = (url, init) => {',
+    '  assert.equal(new URL(url).origin, "https://verify.example");',
+    '  return fake.fetch(url, init);',
+    '};',
+    'process.on("exit", () => {',
+    '  const reads = fake.calls.filter(x => x.path.startsWith("/v1/")).map(x => [x.method, x.path]);',
+    '  assert.deepEqual(reads, process.env.WITH_KEY === "1" ? [["GET", "/v1/models"]] : []);',
+    '  assert(!fake.calls.some(x => x.method === "POST" && x.path === "/api/token/"));',
+    '});',
+    'await import("./scripts/verify-live.mjs");',
+  ].join("\n");
+  for (const [hasKey, model, exit] of [["1", "cheap-chat", 0], ["1", "missing", 1], ["0", "cheap-chat", 1]]) {
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", runner], {
+      cwd: new URL("../", import.meta.url), encoding: "utf8", timeout: 8000,
+      env: { DSHAPI_SITE: "https://verify.example", DSHAPI_USER: "user", DSHAPI_PASSWORD: "secret",
+        DSHAPI_MODEL: model, DSHAPI_ALLOW_BILLABLE: "1", WITH_KEY: hasKey },
+    });
+    assert.equal(result.status, exit, result.stderr);
+    assert.doesNotMatch(result.stdout + result.stderr, /only-local-private-key|secret|AssertionError|Error \[/);
+    assert.match(result.stdout, /不调用模型/);
+  }
+});
+
+test("a DSH turn cannot send its tool result through a later account, key or site", async () => {
+  for (const changed of ["epoch", "keyRevision", "site"]) {
+    let base = "https://one.example", sent = 0, reads = 0;
+    const account = { epoch: 1, keyRevision: 1, requireApiKey: async () => { reads++; return "fixture"; } };
+    const adapter = new Adapter({ session: () => account, apiBase: () => base, transportRetries: () => 1 });
+    adapter.service = {
+      routes: () => [{ models: [{ id: "sample" }] }],
+      async *stream() { sent++; yield { type: "finish", reason: { kind: "stop" } }; },
+    };
+    const run = async (signal) => {
+      const stream = adapter.stream({ sessionId: "synthetic", model: "sample", messages: [], signal });
+      for await (const event of stream) assert.equal(event.type, "finish");
+    };
+    const first = new AbortController().signal;
+    await run(first);
+    await run(first);
+    if (changed === "site") base = "https://two.example";
+    else account[changed]++;
+    await assert.rejects(run(first), (error) => {
+      assert.ok(error instanceof HarnessError, "DSH must retain the reason for stopping the old turn");
+      assert.equal(error.code, "account_changed");
+      assert.match(error.message, /续答/);
+      return true;
+    });
+    assert.deepEqual([reads, sent], [2, 2]);
+    await run(new AbortController().signal);
+    await assert.rejects(run(first), { code: "account_changed" });
+    assert.deepEqual([reads, sent], [3, 3]);
+  }
+});
+
+test("structured errors mask nested and JSON header values before reaching the panel", async () => {
+  const { readEnvelope, redactSecrets } = await import("../lib/util.js");
+  const marker = "OnlyForThisTest42";
+  const headers = { "X-API-Key": marker, "X-DSH-Account-View": marker };
+  for (const text of [
+    JSON.stringify({ headers }),
+    JSON.stringify({ headers: { "x-api-key": [marker], Cookie: ["sid=" + marker] } }),
+    JSON.stringify({ cause: JSON.stringify({ access_token: marker }) }),
+    JSON.stringify({ error: JSON.stringify({ reason: JSON.stringify({ password: marker }) }) }),
+    "{'apiKey': '" + marker + "'}",
+    "?api-key=" + marker + "&another=1",
+  ]) {
+    assert.ok(!redactSecrets(text).includes(marker));
+    const reply = new Response(JSON.stringify({ code: "denied", message: text }), { status: 400 });
+    await assert.rejects(readEnvelope(reply), (e) =>
+      e.code === "denied" && e.status === 400 && !e.message.includes(marker));
+  }
+});
+
+test("structured errors use machine codes and never copy a credential-bearing sentence as a code", async () => {
+  const { readEnvelope } = await import("../lib/util.js");
+  const marker = "OnlyForThisTest42";
+  for (const status of [200, 401]) {
+    const failure = (code) => readEnvelope(new Response(
+      JSON.stringify({ success: false, code, message: "Request refused" }), { status }));
+    for (const invalid of ["Bearer " + marker, "sk-" + marker, "/fake?sign=" + marker,
+      JSON.stringify({ headers: { cookie: marker } }), "a".repeat(300)]) {
+      await assert.rejects(failure(invalid), (e) =>
+        e.code === "upstream" && !e.message.includes(marker) && e.status === status);
+    }
+    for (const expected of ["insufficient_quota", "AUTH.FAILED", "E-invalid-401", "code_007"]) {
+      await assert.rejects(failure(expected), (e) => e.code === expected && e.status === status);
+    }
+  }
+});
+
+test("inconsistent key pages cannot authorize creating or choosing a key", async () => {
+  let response;
+  const gateway = new NewApiApi({ apiBase: () => "https://example.org", timeoutMs: () => 500 });
+  gateway.control = async () => ({ payload: { success: true, data: response } });
+  const one = { id: 1, name: "custom" };
+  for (const data of [
+    { total: 2, items: [one, { id: "1", name: "dsh" }] },
+    { total: 1, items: [one, { id: 2 }] },
+    { total: 1, items: [{ id: true }] },
+    { total: 1, items: [{ id: [2] }] },
+    { total: "1", items: [{ id: "2e1" }] },
+    { total: 1, page: 2, items: [one] },
+    ...[-1, false, "", "  ", null, "1.4", [], 0.1].map((total) => ({ total, items: [] })),
+  ]) {
+    response = data;
+    await assert.rejects(gateway.listKeys({}), { code: "keys_unreadable" });
+  }
+  response = { page: "1", total: "1", items: [{ id: "12", name: "dsh" }] };
+  assert.equal(Number((await gateway.listKeys({}))[0].id), 12);
+  response = { items: [one] };
+  assert.equal((await gateway.listKeys({})).length, 1);
+  response = { total: 0 };
+  assert.equal((await gateway.listKeys({})).length, 0);
+});
+
+test("key creation selects only eligible new keys from the requested group", async () => {
+  const gateway = new NewApiApi({ apiBase: () => "https://example.org", timeoutMs: () => 500 });
+  let rows = [];
+  let after = [];
+  const revealed = [];
+  gateway.listKeys = async () => rows;
+  gateway.control = async () => { rows = after; return { payload: { success: true } }; };
+  gateway.revealKey = async (_, id) => { revealed.push(id); return "sk-fixture"; };
+  const exact = { id: 2, name: "dsh", status: 1, groupId: "requested" };
+  const other = { ...exact, id: 3, groupId: "other" };
+  const create = (groupId = "requested") => gateway.createKey({}, { name: "dsh", groupId });
+  for (const rejected of [[other], [{ ...exact, status: 2 }], [{ ...exact, status: 4 }]]) {
+    rows = [];
+    after = rejected;
+    await assert.rejects(create(), { code: "key_not_listed" });
+  }
+  rows = [];
+  after = [other, exact];
+  await assert.rejects(create(""), { code: "key_not_listed" });
+  assert.deepEqual(revealed, []);
+  rows = [];
+  assert.equal((await create()).id, 2);
+  assert.deepEqual(revealed, [2]);
+  rows = [];
+  after = [exact, { ...exact, id: 4 }];
+  assert.equal((await create()).managed, false);
+});
+
+test("a key that appeared between login and creation is reused without claiming ownership", async () => {
+  const gateway = new NewApiApi({ apiBase: () => "https://example.org", timeoutMs: () => 500 });
+  let reads = 0, creates = 0, managed = 0, cleared = 0;
+  const saved = [];
+  gateway.profile = async () => ({});
+  gateway.listKeys = async () => ++reads === 1 ? [] : [{ id: 7, name: "dsh", status: 1, groupId: "team" }];
+  gateway.control = async () => { creates++; return { payload: { success: true } }; };
+  gateway.revealKey = async (_, id) => { assert.equal(id, 7); return "sk-fixture"; };
+  const result = await provisionAccount({
+    existingSession: { username: "fixture" }, gateway, keyName: "dsh", group: "team",
+    saveSession: async () => {}, saveApiKey: async (_, group) => { saved.push(group); },
+    recordManagedKey: async () => { managed++; }, clearManagedKeyId: async () => { cleared++; },
+    refreshCatalog: async () => 1,
+  });
+  assert.ok(result.ready);
+  assert.ok(result.steps.some((step) => step.id === "key-reuse" && step.ok));
+  assert.deepEqual(saved, ["team"]);
+  assert.deepEqual({ reads, creates, managed, cleared }, { reads: 2, creates: 0, managed: 0, cleared: 1 });
 });

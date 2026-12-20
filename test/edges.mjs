@@ -1241,9 +1241,31 @@ group("[50] 不再对模型发任何探测请求");
   ok("没有定时探测", !/tickProbe|healthProbe/.test(index));
   ok("index 里不发 chat/completions", !/chat\/completions/.test(index));
   ok("面板没有探测按钮", !/探测一批|模型连通性/.test(client));
+  ok("诊断说明区分插件和宿主日志", /插件不会自动上传[\s\S]{0,80}宿主日志/.test(client));
 
   const { probeModel } = await import("../lib/health.js").catch(() => ({}));
   equal("探测模块已不存在", probeModel, undefined);
+
+  // The diagnostic row must describe the actual read-only operation. A label such as
+  // "推理端点" makes users think this button spends model quota.
+  const parts = await world();
+  const call = caller(routesFor(parts));
+  await call("/api/dshapi/auth", { method: "POST", body: { username: "user", password: "secret" } });
+  const beforeProfile = parts.fake.callCount("/api/user/self");
+  const diagnose = await call("/api/dshapi/diagnose");
+  equal("一次诊断复用同一份账户信息", parts.fake.callCount("/api/user/self") - beforeProfile, 1);
+  const reach = diagnose.body.data.checks.find((check) => check.id === "reach");
+  equal("诊断明确写模型目录接口", reach.label, "模型目录接口");
+  matches("目录失败提示仍指向只读接口", /读取 \/v1\/models|读取模型清单/, reach.detail);
+  for (const bad of [{ data: [] }, { error: { message: "private-upstream" } }, { data: [{ id: "" }, 42] }]) {
+    parts.gateway.gatewayModels = async () => bad;
+    const data = (await call("/api/dshapi/diagnose")).body.data;
+    const check = data.checks.find(item => item.id === "reach");
+    equal("空目录或异常结构不应提示正常", check.ok, false);
+    ok("不展示目录的异常原文", !JSON.stringify(data).includes("private-upstream"));
+    ok("保留已有缓存", parts.catalog.models.length > 0);
+  }
+  ok("诊断没有发起对话请求", parts.fake.callCount("/v1/chat/completions") === 0);
 }
 
 
@@ -1353,7 +1375,26 @@ group("[53b] 另一页先切换账号，过时的账单和模型页必须先刷�
     equal(path + " 不返回新账号数据", result.body.data, undefined);
   }
   equal("过时读取不请求上游", parts.fake.calls.length, requests);
-  equal("刷新后恢复读取", (await call("/api/dshapi/usage", { viewId: second.viewId })).body.data.viewId, second.viewId);
+  for (const path of ["logout", "key/reveal", "models/refresh", "models/default", "topup/redeem", "auth"]) {
+    for (const viaHeader of [false, true]) {
+      const result = await call("/api/dshapi/" + path, {
+        method: "POST",
+        viewId: viaHeader ? viewId : second.viewId,
+        body: { expectedViewId: viaHeader ? second.viewId : viewId, expectedUserId: second.userId, expectedBase: SITE },
+      });
+      equal(path + " 拒绝过期的登录标识", result.status, 409);
+      equal(path + " 请求刷新", result.body.code, "account_changed");
+      equal(path + " 无当前登录数据", result.body.data, undefined);
+    }
+  }
+  equal("旧页写操作也不请求上游", parts.fake.calls.length, requests);
+  const fresh = { expectedViewId: second.viewId, expectedUserId: second.userId, expectedBase: SITE };
+  equal("新视图可以刷新目录", (await call("/api/dshapi/models/refresh", { method: "POST", body: fresh })).status, 200);
+  await parts.session.setApiKey("sk-fixture-rotated-for-this-test");
+  equal("换密钥后旧视图不可读取新密钥", (await call("/api/dshapi/key/reveal", { method: "POST", body: fresh })).status, 409);
+  const latest = (await call("/api/dshapi/status")).body.data;
+  ok("显式换密钥后刷新视图标识", latest.viewId !== second.viewId);
+  equal("刷新后恢复读取", (await call("/api/dshapi/usage", { viewId: latest.viewId })).body.data.viewId, latest.viewId);
   equal("兼容旧面板的同源读取", (await call("/api/dshapi/usage")).status, 200);
 }
 

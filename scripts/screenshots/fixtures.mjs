@@ -172,7 +172,7 @@ export const DIAGNOSE = {
     { id: "quota", label: "账户额度", ok: true, detail: "¥16.84（8420000 额度）" },
     { id: "catalog", label: "模型目录", ok: true, detail: "10 个可选" },
     { id: "pricing", label: "价格与能力", ok: true, detail: "已从站点读取模型价格与上下文标签" },
-    { id: "reach", label: "推理端点", ok: true, detail: "用这个密钥能列到模型" },
+    { id: "reach", label: "模型目录接口", ok: true, detail: "用这个密钥能读取模型清单" },
   ],
   // Oldest first: the adapter appends, and the panel reverses for display.
   streams: [

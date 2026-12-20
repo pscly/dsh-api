@@ -24,7 +24,7 @@ const ALLOWED = new Map([
 const sources = [];
 for await (const path of glob("lib/**/*.js")) sources.push(path);
 for await (const path of glob("test/**/*.mjs")) sources.push(path);
-for await (const path of glob("scripts/**/*.mjs")) sources.push(path);
+for await (const path of glob("scripts/**/*.mjs", { exclude: ["**/node_modules/**"] })) sources.push(path);
 
 const texts = new Map();
 for (const path of sources) texts.set(path, await readFile(path, "utf8"));

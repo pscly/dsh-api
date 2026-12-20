@@ -10,13 +10,23 @@ Connect a **New API** account to DeepSeek Harness. Use the author's optional [SV
 dsh plugin --profile web add dsh-apis@latest
 ```
 
-Replace `web` with your active profile. Restart its DSH process after installing or upgrading, then open **Settings → AI 网关**. Check the version under diagnostics. This guide covers 0.3.30 and later.
+Replace `web` with your active profile. Restart its DSH process after installing or upgrading, then open **Settings → AI 网关**. Check the version under diagnostics. The current release is 0.3.33.
+
+**Reload every open DSH tab after upgrading.** An older tab may be unable to submit an action because it lacks the current sign-in identifier. If asked to refresh the panel, check which account is active. If a payment, redemption or key change was interrupted, verify the result on the original account before trying again.
+
+**Which model is active?** Check the name in the composer. DSH may save the default for new conversations a little later. Open panels follow that change. Selecting a model sends no test message. Verify the model and site pricing before sending a message.
+
+On a phone, open the sidebar and tap **AI 网关** near the bottom. You can also open **Settings** from the bottom account menu and swipe the top row of tabs to the left.
+
+**Changing accounts?** Wait for active tools and replies to finish. Switching the login, key or site during a DSH turn stops the automatic follow-up on supported hosts. Earlier requests may still be billed. Refresh other tabs, confirm the active account and start a new conversation to avoid sending previous messages. Use separate DSH profiles for independent logins.
 
 Run `dsh plugin --profile web list dsh-apis dsh-sub2api --depth 0` on an existing profile to check the installed versions. If the panel shows a different version, check which device, profile and running DSH process you are connected to.
 
-**Multiple profiles on one machine?** You can inspect the [offline version checker](https://github.com/pscly/dsh-sub2api/blob/main/scripts/check-dsh-versions.mjs), save the raw file and run `node check-dsh-versions.mjs` with Node 22+. It reads local package manifests under `DSH_HOME/profiles` (default `~/.dsh/profiles`) without loading plugins or contacting a site. Profile names are hidden unless you add `--show-names`. Look for `legacy` first (before probe removal), then `titles` (earlier title defaults), `picker` (a stale chat model list after top-up), `logout` (earlier sign-out handling), `account` (stale tabs can mix up usage after an account switch) and `timeout` (a partial response can leave the panel waiting). `baseline` checks the installed version only. Check `other`, `unverified` and `incomplete` manually. Repeat on each device and restart DSH.
+**Multiple profiles on one machine?** You can inspect the [offline version checker](https://github.com/pscly/dsh-sub2api/blob/main/scripts/check-dsh-versions.mjs), save the raw file and run `node check-dsh-versions.mjs` with Node 22+. It reads local package manifests under `DSH_HOME/profiles` (default `~/.dsh/profiles`) without loading plugins or contacting a site. Profile names are hidden unless you add `--show-names`. Look for `legacy` first (before probe removal), then `titles` (earlier title defaults), `picker` (a stale chat model list after top-up), `logout` (earlier sign-out handling), `account` (stale tabs can mix up usage after an account switch), `timeout` (a partial response can leave the panel waiting) and `pricing` (prices may be missing after a top-up). `view` means a tab may keep displaying the previous account after a new sign-in. `baseline` checks the installed version only. Check `other`, `unverified` and `incomplete` manually. Repeat on each device and restart DSH.
 
 **Still on an older version?** Some DSH installations use pnpm with a 24-hour release age check. During that window `@latest` may select the previous version. Keep the check enabled and retry after the waiting period. See the [latest release](https://github.com/pscly/dsh-api/releases/latest) for the version and package checksum. If you see `ERR_PNPM_NO_MATCHING_VERSION`, check whether your package mirror lists that version. Keep your plugin and account in place.
+
+To pin this release, verify the release and checksum, then run `dsh plugin --profile web add dsh-apis@0.3.33 --save-exact`. Specify the next version explicitly on future upgrades.
 
 An upgrade can require a fresh sign-in if local records cannot confirm which site owns the old session. Check the domain and use your existing account. You do not need to register or pay again.
 

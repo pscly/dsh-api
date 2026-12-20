@@ -1,0 +1,11 @@
+{
+  "name": "dsh-transport-build",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "devDependencies": {
+    "@dsh-ai-providers/core": "0.7.0",
+    "@dsh-ai-providers/openai-compatible": "0.7.0",
+    "esbuild": "0.28.2"
+  }
+}
